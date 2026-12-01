@@ -13,6 +13,9 @@ const TIMELINE = {
   resizing: null,
   scrub: null,
   laneHeadH: 0,
+  laneWidths: [],
+  laneKeys: [],
+  laneResize: null,
 };
 
 const STATUS_TEXT = { queued: "排队", running: "生成中", empty: "待生成", failed: "失败", done: "" };
@@ -24,7 +27,8 @@ const KIND_ICON = {
 };
 const RULER_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 const LANE_HEAD_H = 34;
-const LANE_MIN = { silence: 92, audio: 150, voice: 170 };
+const LANE_MIN_WIDTH = 160;
+const LANE_DEFAULT_MAX = 480;
 const LANE_COLORS = ["#3b7a68", "#4d6fa8", "#8a5f9e", "#a06a3c", "#2f7e8c", "#7c6b35"];
 
 function segmentsNow() {
@@ -107,7 +111,6 @@ function buildLanes(segments) {
         label: laneLabel(seg),
         title: laneTitle(seg),
         characters: characterNames(seg.voice_id),
-        min: LANE_MIN[seg.kind === "silence" ? "silence" : seg.kind === "audio" ? "audio" : "voice"],
         count: 0,
         order: map.size,
       });
@@ -141,9 +144,117 @@ function buildLanes(segments) {
   return lanes;
 }
 
-function laneTemplate(lanes) {
-  return lanes.map((lane) => "minmax(" + lane.min + "px, " +
-    (lane.kind === "silence" ? "130px" : lane.kind === "audio" ? "260px" : "380px") + ")").join(" ");
+function laneWidthStorageKey() {
+  return "audio-studio-lane-widths:" + (state.current ? state.current.id : "");
+}
+
+function savedLaneWidths() {
+  try {
+    return JSON.parse(localStorage.getItem(laneWidthStorageKey()) || "{}") || {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function laneWidthsFor(lanes, available) {
+  const saved = savedLaneWidths();
+  const fallback = Math.min(LANE_DEFAULT_MAX,
+    Math.max(LANE_MIN_WIDTH, Math.floor((available || 900) / Math.max(1, lanes.length))));
+  return lanes.map((lane) => {
+    const value = Number(saved[lane.key]);
+    return Number.isFinite(value) ? Math.max(LANE_MIN_WIDTH, Math.round(value)) : fallback;
+  });
+}
+
+function applyLaneWidths(widths) {
+  const header = el("lane-header");
+  const track = el("track");
+  if (!header || !track) return;
+  const template = widths.map((width) => Math.round(width) + "px").join(" ");
+  header.style.gridTemplateColumns = template;
+  track.style.gridTemplateColumns = template;
+  const area = header.parentElement;
+  if (area) area.style.minWidth = widths.reduce((sum, width) => sum + Math.round(width), 0) + "px";
+  TIMELINE.laneWidths = widths.map((width) => Math.round(width));
+}
+
+function persistLaneWidths() {
+  try {
+    const value = {};
+    TIMELINE.laneKeys.forEach((key, index) => {
+      if (Number.isFinite(TIMELINE.laneWidths[index])) value[key] = Math.round(TIMELINE.laneWidths[index]);
+    });
+    localStorage.setItem(laneWidthStorageKey(), JSON.stringify(value));
+  } catch (_) { /* ignore storage failures */ }
+}
+
+function resetLaneWidths(event) {
+  if (!event.target.closest(".lane-resizer")) return;
+  event.preventDefault();
+  try { localStorage.removeItem(laneWidthStorageKey()); } catch (_) { /* ignore */ }
+  renderTimeline();
+}
+
+function beginLaneResize(event) {
+  if (event.button !== 0) return;
+  const target = event.target.closest(".lane-resizer");
+  if (!target) return;
+  const index = Number(target.dataset.laneIndex);
+  if (!Number.isInteger(index) || index < 0 || index >= TIMELINE.laneWidths.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  TIMELINE.laneResize = { index, startX: event.clientX, widths: TIMELINE.laneWidths.slice() };
+  try { target.setPointerCapture(event.pointerId); } catch (_) { /* ignore */ }
+  document.addEventListener("pointermove", onLaneResizeMove);
+  document.addEventListener("pointerup", endLaneResize, { once: true });
+  document.addEventListener("pointercancel", endLaneResize, { once: true });
+}
+
+function onLaneResizeMove(event) {
+  const resize = TIMELINE.laneResize;
+  if (!resize) return;
+  const delta = event.clientX - resize.startX;
+  const widths = resize.widths.slice();
+  const left = widths[resize.index];
+  if (resize.index < widths.length - 1) {
+    const right = widths[resize.index + 1];
+    const total = left + right;
+    const nextLeft = Math.max(LANE_MIN_WIDTH, Math.min(total - LANE_MIN_WIDTH, left + delta));
+    widths[resize.index] = nextLeft;
+    widths[resize.index + 1] = total - nextLeft;
+  } else {
+    widths[resize.index] = Math.max(LANE_MIN_WIDTH, Math.min(1200, left + delta));
+  }
+  applyLaneWidths(widths);
+}
+
+function endLaneResize() {
+  if (!TIMELINE.laneResize) return;
+  TIMELINE.laneResize = null;
+  document.removeEventListener("pointermove", onLaneResizeMove);
+  document.removeEventListener("pointerup", endLaneResize);
+  document.removeEventListener("pointercancel", endLaneResize);
+  persistLaneWidths();
+}
+
+function onLaneResizeKey(event) {
+  const target = event.target.closest(".lane-resizer");
+  if (!target || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+  const index = Number(target.dataset.laneIndex);
+  if (!Number.isInteger(index) || index < 0 || index >= TIMELINE.laneWidths.length) return;
+  const delta = event.key === "ArrowRight" ? 10 : -10;
+  const widths = TIMELINE.laneWidths.slice();
+  if (index < widths.length - 1) {
+    const total = widths[index] + widths[index + 1];
+    const left = Math.max(LANE_MIN_WIDTH, Math.min(total - LANE_MIN_WIDTH, widths[index] + delta));
+    widths[index] = left;
+    widths[index + 1] = total - left;
+  } else {
+    widths[index] = Math.max(LANE_MIN_WIDTH, Math.min(1200, widths[index] + delta));
+  }
+  applyLaneWidths(widths);
+  persistLaneWidths();
+  event.preventDefault();
 }
 
 function selectedSegment() {
@@ -206,7 +317,12 @@ function renderTimeline() {
   const laneHeader = el("lane-header");
   const laneArea = laneHeader ? laneHeader.parentElement : null;
   const laneHeadH = lanes.length ? LANE_HEAD_H : 0;
+  const ruler = el("ruler");
+  const rulerWidth = ruler ? ruler.getBoundingClientRect().width : 62;
+  const laneWidths = laneWidthsFor(lanes, Math.max(0, (scroll.clientWidth || 0) - rulerWidth - 24));
   TIMELINE.laneHeadH = laneHeadH;
+  TIMELINE.laneWidths = laneWidths;
+  TIMELINE.laneKeys = lanes.map((lane) => lane.key);
 
   const contentHeight = Math.max(total * zoom + 48, (scroll.clientHeight || 0) - laneHeadH);
   el("timeline-canvas").style.height = (laneHeadH + contentHeight) + "px";
@@ -214,15 +330,18 @@ function renderTimeline() {
 
   renderRuler(total, zoom, laneHeadH);
   if (lanes.length) {
-    const template = laneTemplate(lanes);
+    const template = laneWidths.map((width) => width + "px").join(" ");
     laneHeader.hidden = false;
     laneHeader.style.gridTemplateColumns = template;
-    laneHeader.innerHTML = lanes.map((lane) =>
+    laneHeader.innerHTML = lanes.map((lane, index) =>
       '<div class="lane-head" style="--lane-color:' + lane.color + '" title="' + esc(lane.title) + '">' +
       '<span class="lane-dot"></span><span class="lane-name">' + esc(lane.label) + "</span>" +
-      '<span class="lane-count">' + lane.count + "</span></div>").join("");
+      '<span class="lane-count">' + lane.count + "</span>" +
+      '<button type="button" class="lane-resizer" data-lane-index="' + index + '" aria-label="调整' +
+      esc(lane.label) + '列宽" title="拖动调整列宽；双击恢复自动列宽"></button>' +
+      "</div>").join("");
     track.style.gridTemplateColumns = template;
-    if (laneArea) laneArea.style.minWidth = lanes.reduce((sum, lane) => sum + lane.min, 0) + "px";
+    if (laneArea) laneArea.style.minWidth = laneWidths.reduce((sum, width) => sum + width, 0) + "px";
     const laneMap = new Map(lanes.map((lane) => [lane.key, lane]));
     const columns = new Map();
     lanes.forEach((lane) => {
@@ -948,6 +1067,13 @@ function initTimeline() {
     el("import-file").value = "";
     if (file) uploadAudioFile(file);
   });
+
+  const laneHeader = el("lane-header");
+  if (laneHeader) {
+    laneHeader.addEventListener("pointerdown", beginLaneResize);
+    laneHeader.addEventListener("dblclick", resetLaneWidths);
+    laneHeader.addEventListener("keydown", onLaneResizeKey);
+  }
 
   const track = el("track");
   track.addEventListener("click", (event) => {
