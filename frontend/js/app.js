@@ -34,7 +34,7 @@ const state = {
   speed: 1.0,
   search: "",
   selectedId: null,           // selected timeline block
-  zoom: 60,                   // pixels per second
+  zoom: 80,                   // pixels per second; enough for one readable text line
   playhead: 0,                // seconds
   renderLatest: null,         // latest render row
   llmConfig: null,            // AI endpoint settings (public view)

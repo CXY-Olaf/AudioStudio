@@ -143,7 +143,7 @@ function buildLanes(segments) {
 
 function laneTemplate(lanes) {
   return lanes.map((lane) => "minmax(" + lane.min + "px, " +
-    (lane.kind === "silence" ? "140px" : lane.kind === "audio" ? "280px" : "420px") + ")").join(" ");
+    (lane.kind === "silence" ? "130px" : lane.kind === "audio" ? "260px" : "380px") + ")").join(" ");
 }
 
 function selectedSegment() {
@@ -200,7 +200,7 @@ function renderTimeline() {
   const segments = segmentsNow();
   const lanes = buildLanes(segments);
   const total = timelineTotal();
-  const zoom = Number(state.zoom) || 60;
+  const zoom = Number(state.zoom) || 80;
   const scroll = el("timeline-scroll");
   const starts = segmentStarts(segments);
   const laneHeader = el("lane-header");
@@ -298,7 +298,8 @@ function makeBlock(seg, index, start, zoom, lane) {
   block.className = "tblock kind-" + seg.kind + " status-" + seg.status + selected;
   if (lane) block.style.setProperty("--lane-color", lane.color);
   const blockHeight = Math.max(segmentDuration(seg) * zoom, 20);
-  if (blockHeight < 56) block.classList.add("short");
+  if (blockHeight < 40) block.classList.add("tiny");
+  else if (blockHeight < 76) block.classList.add("short");
   block.style.top = start * zoom + "px";
   block.style.height = blockHeight + "px";
   block.dataset.id = seg.id;
