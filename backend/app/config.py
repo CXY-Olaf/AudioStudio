@@ -7,10 +7,11 @@ directories are read-only inputs.
 
 import json
 import os
+import shutil
 from pathlib import Path
 
-PROJECT = Path(__file__).resolve().parent.parent.parent  # project
-COLLECTION = PROJECT.parent  # D:\AudioStudio  (data + model + project)
+PROJECT = Path(__file__).resolve().parent.parent.parent  # code repository root
+COLLECTION = PROJECT.parent  # workspace root: data + model live beside the code
 
 # -- user data (single source of truth, kept outside the code folder) --
 DATA_DIR = Path(os.environ.get("STUDIO_DATA_DIR") or (COLLECTION / "data")).resolve()
@@ -32,8 +33,21 @@ QWEN_ROOT = MODEL_ROOT / "Qwen3-TTS"
 
 GPT_PYTHON = GPT_ROOT / "runtime" / "python.exe"
 QWEN_PYTHON = QWEN_ROOT / "runtime" / "Scripts" / "python.exe"
-FFMPEG = GPT_ROOT / "ffmpeg.exe"
-FFPROBE = GPT_ROOT / "ffprobe.exe"
+
+
+def _resolve_tool(env_name, bundled, command):
+    """Prefer an explicit env path, then the model bundle, then PATH."""
+    configured = os.environ.get(env_name)
+    if configured:
+        return Path(configured).resolve()
+    if bundled.is_file():
+        return bundled.resolve()
+    found = shutil.which(command)
+    return Path(found).resolve() if found else bundled
+
+
+FFMPEG = _resolve_tool("STUDIO_FFMPEG", GPT_ROOT / "ffmpeg.exe", "ffmpeg")
+FFPROBE = _resolve_tool("STUDIO_FFPROBE", GPT_ROOT / "ffprobe.exe", "ffprobe")
 
 # builtin reference material ships with the studio itself (copied into data/voices at first start)
 ASSETS_DIR = PROJECT / "assets" / "builtin"

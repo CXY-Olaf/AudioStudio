@@ -16,9 +16,11 @@
 
 **把文字、导入音频和静音块排成一条时间轴，最后合成完整 WAV / MP3。**
 
-Audio Studio 是一个 Windows 本地语音加工台，接入 GPT-SoVITS v2 与 Qwen3-TTS 两个 TTS 引擎。普通模式手动搭时间轴；剧情模式让 AI 把整段剧情拆成角色、声音、语言和静音时长的分镜，预览确认后进入普通时间轴继续修改。
+Audio Studio 是一个面向 Windows 的本地语音加工台，接入 GPT-SoVITS v2 与 Qwen3-TTS 两个 TTS 引擎。普通模式手动搭建时间轴；剧情模式让 AI 把整段剧情拆成角色、声音、语言和静音时长的分镜，预览确认后进入普通时间轴继续修改。
 
-语音合成、音频处理和数据存储全部在本机完成；只有剧情模式的剧情文本会发送到你配置的 AI 接口，API Key 使用 Windows 当前用户 DPAPI 加密保存在本机。
+项目按 **程序 / 数据 / 模型** 分离设计：代码可以整体替换，用户数据独立保存，模型目录只读。语音合成、音频处理和数据存储都在本机完成；只有剧情模式会把剧情文本发送到你配置的 OpenAI 兼容接口，API Key 使用 Windows 当前用户 DPAPI 加密保存在本机。
+
+> 本仓库不包含模型权重、用户数据或 API Key。首次使用需要准备 Python 后端环境和对应的 TTS 模型部署；如果只想体验界面，可以直接使用内置的 mock 模式。
 
 ## 功能
 
@@ -46,54 +48,120 @@ Audio Studio 是一个 Windows 本地语音加工台，接入 GPT-SoVITS v2 与 
   <sub>窄屏时侧栏收进抽屉，编辑区保持全宽</sub>
 </p>
 
+## 运行要求
+
+| 项目 | 要求 |
+|---|---|
+| 系统 | Windows 10 / 11 64-bit |
+| Python | 3.10+，用于后端和桌面启动器；两个模型仍使用各自部署里的 Python |
+| 模型 | GPT-SoVITS v2 与 Qwen3-TTS 0.6B 的本地部署，需自行准备，仓库不提供权重 |
+| GPU | Qwen worker 需要 NVIDIA CUDA；GPT 可以用 CPU，但会明显更慢 |
+| ffmpeg | 成品合成需要 ffmpeg / ffprobe；优先使用 GPT 部署目录里的版本，也可以放到 PATH 或用环境变量指定 |
+| 可选 | 剧情模式需要一个 OpenAI 兼容接口（如 DeepSeek）；不配置也能使用普通时间轴 |
+| 前端 | 原生 HTML/CSS/JS，不需要 Node.js 或前端构建 |
+
 ## 快速开始
 
-| 方式 | 操作 |
-|---|---|
-| **桌面程序（推荐）** | 双击 `AudioStudio.exe`：启动服务并用默认浏览器打开界面；点左下电源退出 |
-| **浏览器启动** | 双击 `start_all.cmd`，自动打开 http://127.0.0.1:5302 |
-| **停止** | 界面左下电源按钮，或 `stop_all.cmd` |
+### 1. 获取代码，准备一个工作区
 
-> 仓库已经附带 `AudioStudio.exe`，但模型权重、`backend\.venv` 和用户数据需要在本机准备。第一次从源码运行请展开下面的说明。
-
-<details>
-<summary><b>从源码运行 / 重新构建桌面程序</b></summary>
-
-### 工作区布局
-
-仓库需要放在工作区的 `project\` 目录，`data\` 与 `model\` 放在上一级：
+Audio Studio 默认从代码仓库的**上一级目录**读取 `data\` 和 `model\`，这样升级或替换程序时不会丢数据。推荐的通用布局：
 
 ```text
-D:\AudioStudio\
-├── project\             ← 本仓库
-├── data\                ← 数据库 / 生成音频 / 声纹 / 备份（自动创建）
-└── model\
-    ├── GPT-SoVITS-v3lora-20250228\
-    └── Qwen3-TTS\
+AudioStudio-workspace\
+├── AudioStudio\       ← Git 仓库
+├── data\              ← 首次启动自动创建
+└── model\             ← 自行准备两个模型部署
 ```
 
-模型权重需自行准备，本仓库不包含。默认读取工作区上一级的 `data\` 与 `model\`；也可以用 `STUDIO_DATA_DIR`、`STUDIO_RUNTIME_DIR`、`STUDIO_MODEL_ROOT` 覆盖。
+```bat
+mkdir AudioStudio-workspace
+cd AudioStudio-workspace
+git clone https://github.com/CXY-Olaf/AudioStudio.git AudioStudio
+cd AudioStudio
+```
 
-### 后端环境
+如果希望把数据和模型放到其他位置，可以直接设置环境变量（见下方「自定义路径」）。
 
-需要 Python 3.10+（只用于后端与启动器；模型仍使用各自自带的 Python 环境）。
+### 2. 创建后端环境
 
 ```bat
 python -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 ```
 
-然后双击 `start_all.cmd` 或 `AudioStudio.exe`。
+这个虚拟环境只运行 FastAPI 后端和启动器；TTS 推理会分别调用两个模型部署自带的 Python，不能共用一个环境。
 
-### 重新构建 exe
+### 3. 准备 TTS 模型
+
+Audio Studio 不下载、也不再分发模型权重。使用 GPT-SoVITS v2 和 Qwen3-TTS 0.6B 的官方发布，并把部署整理成程序默认期望的目录：
+
+```text
+model\
+├── GPT-SoVITS-v3lora-20250228\
+│   ├── runtime\python.exe
+│   ├── ffmpeg.exe
+│   ├── ffprobe.exe
+│   ├── GPT_SoVITS\pretrained_models\...
+│   └── tools\i18n\...
+└── Qwen3-TTS\
+    ├── runtime\Scripts\python.exe
+    └── models\Qwen3-TTS-12Hz-0.6B-Base\
+```
+
+说明：
+
+- 这是本项目约定的部署布局，不一定与上游压缩包解压后的结构完全一致；需要把对应部署整理到这些目录，或建立目录映射。
+- 如果模型放在别处，把 `STUDIO_MODEL_ROOT` 指向一个包含上述两个子目录的根目录即可。
+- GPT 目录里的 `runtime\python.exe`、`ffmpeg.exe`、`ffprobe.exe` 和预训练权重都需要齐全；Qwen 目录需要 `runtime\Scripts\python.exe` 和 `models\Qwen3-TTS-12Hz-0.6B-Base\`。
+- 模型加载在首次生成时进行（通常几十秒），之后常驻显存；空闲 30 分钟自动卸载。
+- 模型目录只读；权重和第三方代码的使用请遵循各自上游许可。
+
+### 4. 启动
+
+| 方式 | 说明 |
+|---|---|
+| `start_all.cmd` | 启动后端（默认 5302），等待健康检查后用默认浏览器打开 |
+| `AudioStudio.exe` | 仓库附带的预构建启动器；5302 被占用时自动换空闲端口 |
+| 停止 | 界面左下电源按钮，或 `stop_all.cmd` |
+
+> `AudioStudio.exe` 只是启动器，不是免安装单文件版：它仍然需要同仓库的 `backend\.venv`、`frontend\` 以及外部的 `model\` / `data\`。首次使用请先完成上面三步。
+
+### 没有模型？用 mock 模式体验完整界面
+
+如果只是想看界面、开发前端或验证流程，可以不准备任何模型（仍需先完成第 2 步的后端环境）：
+
+```bat
+start_mock.cmd
+```
+
+或手动启动后端：
+
+```bat
+set STUDIO_ENGINE_MOCK=1
+backend\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 5302
+```
+
+然后打开 http://127.0.0.1:5302。mock 引擎会用短音调代替真实语音，时间轴、静音、导入音频、成品合成和分镜预览都可以完整操作，不需要 GPU、模型权重或 API Key。数据仍会保存到默认的 `data\` 目录。
+
+### 构建 Windows 启动器
 
 ```bat
 launcher\build_exe.cmd
 ```
 
-脚本会创建 `launcher\.venv`、安装 PyInstaller/Pillow，并把生成的 exe 复制到仓库根目录。默认使用 PATH 中的 `python`，也可以设置 `AUDIOSTUDIO_PYTHON` 指向具体的 python.exe。
+脚本会创建 `launcher\.venv`、安装 PyInstaller / Pillow，并把生成的 exe 复制到仓库根目录。默认使用 PATH 中的 `python`；也可以设置 `AUDIOSTUDIO_PYTHON` 指向具体的 python.exe。
 
-</details>
+### 自定义路径
+
+以下环境变量都是可选的，可以在用户/系统环境变量中设置，或在启动前于同一个 cmd 窗口里设置：
+
+| 变量 | 作用 |
+|---|---|
+| `STUDIO_DATA_DIR` | 用户数据目录（SQLite、音频、声音、备份、导出） |
+| `STUDIO_MODEL_ROOT` | 模型根目录，下面应包含 `GPT-SoVITS-v3lora-20250228\` 和 `Qwen3-TTS\` |
+| `STUDIO_RUNTIME_DIR` | 缓存、临时文件和日志目录，默认是仓库内的 `.runtime\` |
+| `STUDIO_FFMPEG` / `STUDIO_FFPROBE` | ffmpeg / ffprobe 可执行文件路径；未设置时依次查找 GPT 目录和 PATH |
+| `STUDIO_ENGINE_MOCK` | 设为 `1` 时使用 mock 引擎，不加载真实模型 |
 
 ## 示例
 
@@ -135,37 +203,43 @@ launcher\build_exe.cmd
 <summary>项目结构</summary>
 
 ```text
-project/
-├── backend/app/          FastAPI 路由、SQLite、调度器、合成与 TTS worker
-├── frontend/             原生 HTML / CSS / JS（由后端同源托管）
-├── launcher/             桌面启动器源码、图标与 PyInstaller 构建脚本
-├── assets/builtin/       内置参考音与选项示例音频
-├── docs/                 界面内帮助文档
-├── docs/images/          README 截图
-├── examples/             示例剧情与分镜格式说明
-├── tests/                mock 引擎 API / 合成 / 剧情 / 声纹测试
-├── start_all.cmd         启动后端并打开浏览器
-├── stop_all.cmd          停止服务与残留端口进程
-└── AudioStudio.exe       已构建的 Windows 启动器
+AudioStudio/                ← 本仓库
+├── backend/app/            FastAPI 路由、SQLite、调度器、合成与 TTS worker
+├── frontend/               原生 HTML / CSS / JS（由后端同源托管）
+├── launcher/               桌面启动器源码、图标与 PyInstaller 构建脚本
+├── assets/builtin/         内置参考音与选项示例音频
+├── docs/                   界面内帮助文档
+├── docs/images/            README 截图
+├── examples/               示例剧情与分镜格式说明
+├── tests/                  mock 引擎 API / 合成 / 剧情 / 声纹测试
+├── start_all.cmd           启动后端并打开浏览器
+├── start_mock.cmd          用 mock 引擎启动，不需要模型
+├── stop_all.cmd            停止服务与残留端口进程
+└── AudioStudio.exe         预构建的 Windows 启动器
+
+../data/                    默认用户数据（不在仓库内）
+../model/                   默认模型部署（不在仓库内）
 ```
 
 </details>
 
 ## 数据与隐私
 
-- `data\` 是唯一用户数据源，包含 SQLite、生成音频、声音参考、备份和导出；仓库不提交该目录。
+- 默认用户数据位于工作区的 `data\`，包含 SQLite、生成音频、声音参考、备份和导出；仓库不提交该目录。
 - API Key 使用 Windows 当前用户 DPAPI 加密保存在本机，不会回显、不会进入 Git。
 - 只有剧情模式的剧情文本会发送到你配置的 OpenAI 兼容接口；TTS 推理和音频合成都只在本机完成。
+- 项目没有遥测；模型权重和用户音频不会上传到 GitHub。
 - `.gitignore` 显式排除 `data/`、`model/`、`.venv/`、`.runtime/`、数据库、本地配置和日志。
+- README 截图和示例剧情均使用虚构数据与 mock 引擎生成。
 
 ## 测试
 
 ```text
-tests\run_tests.cmd          快速测试（mock 引擎，无 GPU）
+tests\run_tests.cmd          快速测试（mock 引擎，无 GPU / 模型）
 tests\run_tests.cmd --slow   追加真实 GPU 冒烟
 ```
 
-当前测试：**38 passed**。测试使用独立端口与 `tests\artifacts\` 数据目录，不会碰正式数据；成功后会清理产物。
+快速测试需要后端虚拟环境和 ffmpeg / ffprobe（可以是 PATH 或 GPT 部署目录中的版本），但不需要 TTS 权重。当前测试：**38 passed**。测试使用独立端口与 `tests\artifacts\` 数据目录，不会碰正式数据；成功后会清理产物。
 
 ## 文档
 
@@ -177,4 +251,4 @@ tests\run_tests.cmd --slow   追加真实 GPU 冒烟
 
 ## 说明
 
-本仓库未附带单独的 LICENSE 文件；对外分发前请确认代码、模型权重和 `assets/builtin/` 参考音频各自的授权范围。README 与界面截图使用虚构示例和 mock 引擎生成，不包含真实用户数据或密钥。
+本仓库未附带单独的 LICENSE 文件；对外分发前请确认代码、模型权重和 `assets/builtin/` 参考音频各自的授权范围。Audio Studio 只读取本地模型部署，不下载也不再分发 GPT-SoVITS / Qwen3-TTS 的权重。
