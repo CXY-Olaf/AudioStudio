@@ -12,6 +12,7 @@ const TIMELINE = {
   dragMoved: false,
   resizing: null,
   scrub: null,
+  laneHeadH: 0,
 };
 
 const STATUS_TEXT = { queued: "排队", running: "生成中", empty: "待生成", failed: "失败", done: "" };
@@ -22,6 +23,9 @@ const KIND_ICON = {
   audio: '<svg viewBox="0 0 24 24"><path d="M2 12h2m3-4v8m4-12v16m4-13v10m4-7v4m3-2h2"/></svg>',
 };
 const RULER_STEPS = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+const LANE_HEAD_H = 34;
+const LANE_MIN = { silence: 92, audio: 150, voice: 170 };
+const LANE_COLORS = ["#3b7a68", "#4d6fa8", "#8a5f9e", "#a06a3c", "#2f7e8c", "#7c6b35"];
 
 function segmentsNow() {
   return state.current && state.current.segments ? state.current.segments : [];
@@ -50,6 +54,79 @@ function segmentStarts(segments) {
 
 function timelineTotal() {
   return segmentsNow().reduce((sum, seg) => sum + segmentDuration(seg), 0);
+}
+
+function laneKey(seg) {
+  if (seg.kind === "silence") return "silence";
+  if (seg.kind === "audio") return "audio";
+  return "voice:" + (seg.voice_id || "unknown");
+}
+
+function storyCharacters() {
+  const raw = state.current && state.current.story_spec;
+  if (!raw) return [];
+  try {
+    const spec = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return Array.isArray(spec.characters) ? spec.characters : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function characterNames(voiceId) {
+  if (!voiceId) return [];
+  return [...new Set(storyCharacters()
+    .filter((character) => character && character.voice_id === voiceId && character.name)
+    .map((character) => String(character.name)))];
+}
+
+function laneLabel(seg) {
+  if (seg.kind === "silence") return "静音";
+  if (seg.kind === "audio") return "导入音频";
+  const names = characterNames(seg.voice_id);
+  if (names.length) return names.join(" / ");
+  const voice = (state.voices || []).find((item) => item.id === seg.voice_id);
+  return voice ? voice.name : (seg.voice_id ? "已删除声音" : "未指定声音");
+}
+
+function laneTitle(seg) {
+  const voice = (state.voices || []).find((item) => item.id === seg.voice_id);
+  const names = characterNames(seg.voice_id);
+  const detail = [names.join(" / "), voice ? voice.name : ""].filter(Boolean).join(" · ");
+  return detail || laneLabel(seg);
+}
+
+function buildLanes(segments) {
+  const map = new Map();
+  for (const seg of segments) {
+    const key = laneKey(seg);
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        kind: seg.kind,
+        label: laneLabel(seg),
+        title: laneTitle(seg),
+        min: LANE_MIN[seg.kind === "silence" ? "silence" : seg.kind === "audio" ? "audio" : "voice"],
+        count: 0,
+        order: map.size,
+      });
+    }
+    map.get(key).count += 1;
+  }
+  const rank = (lane) => lane.kind === "silence" ? 0 : lane.kind === "audio" ? 2 : 1;
+  const lanes = [...map.values()].sort((a, b) => rank(a) - rank(b) || a.order - b.order);
+  let voiceIndex = 0;
+  for (const lane of lanes) {
+    lane.color = lane.kind === "silence" ? "var(--faint)" :
+      lane.kind === "audio" ? "var(--audio-accent)" :
+      LANE_COLORS[voiceIndex++ % LANE_COLORS.length];
+  }
+  return lanes;
+}
+
+function laneTemplate(lanes) {
+  return lanes.map((lane) => "minmax(" + lane.min + "px, " +
+    (lane.kind === "silence" ? "140px" : lane.kind === "audio" ? "280px" : "420px") + ")").join(" ");
 }
 
 function selectedSegment() {
@@ -98,19 +175,54 @@ function referenceLanguage(voice) {
 function renderTimeline() {
   const track = el("track");
   if (!track) return;
-  track.querySelectorAll(".tblock, .empty-track").forEach((node) => node.remove());
+  track.querySelectorAll(".tblock, .empty-track, .lane-col").forEach((node) => node.remove());
 
   const segments = segmentsNow();
+  const lanes = buildLanes(segments);
   const total = timelineTotal();
   const zoom = Number(state.zoom) || 60;
   const scroll = el("timeline-scroll");
   const starts = segmentStarts(segments);
+  const laneHeader = el("lane-header");
+  const laneArea = laneHeader ? laneHeader.parentElement : null;
+  const laneHeadH = lanes.length ? LANE_HEAD_H : 0;
+  TIMELINE.laneHeadH = laneHeadH;
 
-  const contentHeight = Math.max(total * zoom + 48, (scroll.clientHeight || 0) - 34);
-  el("timeline-canvas").style.height = contentHeight + "px";
+  const contentHeight = Math.max(total * zoom + 48, (scroll.clientHeight || 0) - laneHeadH);
+  el("timeline-canvas").style.height = (laneHeadH + contentHeight) + "px";
+  track.style.height = contentHeight + "px";
 
-  renderRuler(total, zoom);
-  segments.forEach((seg, index) => track.appendChild(makeBlock(seg, index, starts[index], zoom)));
+  renderRuler(total, zoom, laneHeadH);
+  if (lanes.length) {
+    const template = laneTemplate(lanes);
+    laneHeader.hidden = false;
+    laneHeader.style.gridTemplateColumns = template;
+    laneHeader.innerHTML = lanes.map((lane) =>
+      '<div class="lane-head" style="--lane-color:' + lane.color + '" title="' + esc(lane.title) + '">' +
+      '<span class="lane-dot"></span><span class="lane-name">' + esc(lane.label) + "</span>" +
+      '<span class="lane-count">' + lane.count + "</span></div>").join("");
+    track.style.gridTemplateColumns = template;
+    if (laneArea) laneArea.style.minWidth = lanes.reduce((sum, lane) => sum + lane.min, 0) + "px";
+    const columns = new Map();
+    lanes.forEach((lane) => {
+      const column = document.createElement("div");
+      column.className = "lane-col lane-" + lane.kind;
+      column.dataset.lane = lane.key;
+      column.style.setProperty("--lane-color", lane.color);
+      track.appendChild(column);
+      columns.set(lane.key, column);
+    });
+    segments.forEach((seg, index) => {
+      const lane = lanes.find((item) => item.key === laneKey(seg));
+      const column = columns.get(laneKey(seg));
+      if (column) column.appendChild(makeBlock(seg, index, starts[index], zoom, lane));
+    });
+  } else {
+    laneHeader.hidden = true;
+    laneHeader.innerHTML = "";
+    track.style.gridTemplateColumns = "1fr";
+    if (laneArea) laneArea.style.minWidth = "";
+  }
 
   const active = segments.filter((seg) => seg.kind === "tts" &&
     (seg.status === "queued" || seg.status === "running")).length;
@@ -141,24 +253,25 @@ function renderTimeline() {
   updateTopActions();
 }
 
-function renderRuler(total, zoom) {
+function renderRuler(total, zoom, laneHeadH) {
   const ruler = el("ruler");
-  ruler.innerHTML = "";
+  ruler.innerHTML = laneHeadH ? '<span class="ruler-head">时间</span>' : "";
   const step = RULER_STEPS.find((value) => value * zoom >= 70) || 600;
   const limit = Math.max(total, 1) + step;
   for (let time = 0; time <= limit; time += step) {
     const tick = document.createElement("span");
     tick.className = "tick";
-    tick.style.top = time * zoom + "px";
+    tick.style.top = (laneHeadH + time * zoom) + "px";
     tick.textContent = fmtDuration(time);
     ruler.appendChild(tick);
   }
 }
 
-function makeBlock(seg, index, start, zoom) {
+function makeBlock(seg, index, start, zoom, lane) {
   const block = document.createElement("div");
   const selected = seg.id === state.selectedId ? " selected" : "";
   block.className = "tblock kind-" + seg.kind + " status-" + seg.status + selected;
+  if (lane) block.style.setProperty("--lane-color", lane.color);
   const blockHeight = Math.max(segmentDuration(seg) * zoom, 20);
   if (blockHeight < 56) block.classList.add("short");
   block.style.top = start * zoom + "px";
@@ -598,7 +711,7 @@ function scrollTimelineTo(value) {
 function locatePlayhead() {
   const scroll = el("timeline-scroll");
   if (!scroll) return;
-  const y = Math.max(0, state.playhead) * Number(state.zoom);
+  const y = (TIMELINE.laneHeadH || 0) + Math.max(0, state.playhead) * Number(state.zoom);
   scroll.scrollTop = Math.max(0, y - scroll.clientHeight / 2);
 }
 
@@ -608,7 +721,7 @@ function scrollToSegment(id) {
   const starts = segmentStarts(segmentsNow());
   const index = segmentsNow().indexOf(segment);
   const scroll = el("timeline-scroll");
-  const top = starts[index] * Number(state.zoom);
+  const top = (TIMELINE.laneHeadH || 0) + starts[index] * Number(state.zoom);
   if (top < scroll.scrollTop || top > scroll.scrollTop + scroll.clientHeight - 80) {
     scrollTimelineTo(top - 60);
   }
@@ -777,10 +890,10 @@ function initTimeline() {
   el("zoom").addEventListener("input", () => {
     const oldZoom = Number(state.zoom);
     const scroll = el("timeline-scroll");
-    const anchor = state.playhead * oldZoom - scroll.scrollTop;
+    const anchor = (TIMELINE.laneHeadH || 0) + state.playhead * oldZoom - scroll.scrollTop;
     state.zoom = Number(el("zoom").value);
     renderTimeline();
-    scrollTimelineTo(state.playhead * state.zoom - anchor);
+    scrollTimelineTo((TIMELINE.laneHeadH || 0) + state.playhead * state.zoom - anchor);
   });
   el("btn-locate").addEventListener("click", locatePlayhead);
   el("btn-synth-all").addEventListener("click", synthesizeAll);

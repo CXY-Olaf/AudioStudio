@@ -520,23 +520,77 @@ input[type="range"] { accent-color: var(--accent); }
 .timeline-scroll {
   flex: 1 1 auto;
   min-height: 160px;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: auto;
   padding: 12px 14px 28px;
   background: var(--canvas);
   overflow-anchor: none;
 }
 
-.timeline-canvas { position: relative; display: flex; width: 100%; }
-.ruler {
+.timeline-canvas { position: relative; display: flex; width: 100%; align-items: stretch; }
+.lane-area { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.lane-header {
+  display: grid;
+  flex: none;
+  height: 34px;
+  position: sticky;
+  top: 0;
+  z-index: 17;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.lane-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 10px;
+  border-left: 1px solid var(--line-subtle);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+}
+.lane-head:first-child { border-left: 0; }
+.lane-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--lane-color, var(--faint)); }
+.lane-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lane-count { margin-left: auto; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.lane-col {
   position: relative;
+  min-width: 0;
+  height: 100%;
+  background: color-mix(in srgb, var(--surface) 94%, var(--lane-color, var(--border)));
+}
+.lane-col + .lane-col { border-left: 1px solid var(--line-subtle); }
+.lane-col.lane-silence { background: color-mix(in srgb, var(--canvas) 88%, var(--faint)); }
+.lane-col.lane-audio { background: color-mix(in srgb, var(--audio-bg) 55%, var(--surface)); }
+.lane-col .tblock { left: 6px; right: 6px; padding: 8px 9px 9px; justify-content: space-between; }
+.lane-col .tblock .t-meta { margin-top: 0; }
+.lane-col .tblock::before { background: var(--lane-color, transparent); }
+.lane-col .tblock.selected::before { background: var(--accent); }
+.lane-silence .t-kind span, .lane-silence .t-title { display: none; }
+.lane-silence .t-head { gap: 5px; }
+.ruler {
+  position: sticky;
+  left: 0;
+  z-index: 16;
   width: 62px;
   flex: none;
-  height: 100%;
+  align-self: stretch;
   border-right: 1px solid var(--border);
   background: var(--surface-subtle);
   cursor: ns-resize;
   touch-action: none;
+}
+.ruler-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 10.5px;
 }
 .tick {
   position: absolute;
@@ -549,7 +603,7 @@ input[type="range"] { accent-color: var(--accent); }
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.track { position: relative; flex: 1; min-width: 0; height: 100%; overflow: visible; background: transparent; }
+.track { position: relative; flex: 1; display: grid; min-width: 0; height: 100%; overflow: visible; background: transparent; }
 
 .empty-track {
   position: absolute;
