@@ -380,6 +380,8 @@ async function applyStorySpec(spec, button) {
     state.playhead = 0;
     closeModal();
     renderTimeline();
+    const timelineScroll = el("timeline-scroll");
+    if (timelineScroll) { timelineScroll.scrollTop = 0; timelineScroll.scrollLeft = 0; }
     renderStoryButton();
     loadSessions().catch(() => {});
     showToast("已生成 " + state.current.segments.length + " 个时间轴块，正在合成语音");

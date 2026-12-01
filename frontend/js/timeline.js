@@ -106,6 +106,7 @@ function buildLanes(segments) {
         kind: seg.kind,
         label: laneLabel(seg),
         title: laneTitle(seg),
+        characters: characterNames(seg.voice_id),
         min: LANE_MIN[seg.kind === "silence" ? "silence" : seg.kind === "audio" ? "audio" : "voice"],
         count: 0,
         order: map.size,
@@ -113,8 +114,24 @@ function buildLanes(segments) {
     }
     map.get(key).count += 1;
   }
+  const characterOrder = new Map();
+  storyCharacters().forEach((character, index) => {
+    if (character && character.voice_id && !characterOrder.has(character.voice_id)) {
+      characterOrder.set(character.voice_id, index);
+    }
+  });
+  const voiceOrder = new Map((state.voices || []).map((voice, index) => [voice.id, index]));
   const rank = (lane) => lane.kind === "silence" ? 0 : lane.kind === "audio" ? 2 : 1;
-  const lanes = [...map.values()].sort((a, b) => rank(a) - rank(b) || a.order - b.order);
+  const voiceRank = (lane) => {
+    const voiceId = lane.key.startsWith("voice:") ? lane.key.slice(6) : "";
+    return characterOrder.has(voiceId) ? characterOrder.get(voiceId) :
+      1000 + (voiceOrder.has(voiceId) ? voiceOrder.get(voiceId) : 500);
+  };
+  const lanes = [...map.values()].sort((a, b) => {
+    const byKind = rank(a) - rank(b);
+    if (byKind) return byKind;
+    return rank(a) === 1 ? voiceRank(a) - voiceRank(b) || a.order - b.order : a.order - b.order;
+  });
   let voiceIndex = 0;
   for (const lane of lanes) {
     lane.color = lane.kind === "silence" ? "var(--faint)" :
@@ -175,6 +192,9 @@ function referenceLanguage(voice) {
 function renderTimeline() {
   const track = el("track");
   if (!track) return;
+  const focused = document.activeElement && document.activeElement.closest
+    ? document.activeElement.closest(".tblock") : null;
+  const focusedId = focused && track.contains(focused) ? focused.dataset.id : null;
   track.querySelectorAll(".tblock, .empty-track, .lane-col").forEach((node) => node.remove());
 
   const segments = segmentsNow();
@@ -203,6 +223,7 @@ function renderTimeline() {
       '<span class="lane-count">' + lane.count + "</span></div>").join("");
     track.style.gridTemplateColumns = template;
     if (laneArea) laneArea.style.minWidth = lanes.reduce((sum, lane) => sum + lane.min, 0) + "px";
+    const laneMap = new Map(lanes.map((lane) => [lane.key, lane]));
     const columns = new Map();
     lanes.forEach((lane) => {
       const column = document.createElement("div");
@@ -213,9 +234,9 @@ function renderTimeline() {
       columns.set(lane.key, column);
     });
     segments.forEach((seg, index) => {
-      const lane = lanes.find((item) => item.key === laneKey(seg));
-      const column = columns.get(laneKey(seg));
-      if (column) column.appendChild(makeBlock(seg, index, starts[index], zoom, lane));
+      const key = laneKey(seg);
+      const column = columns.get(key);
+      if (column) column.appendChild(makeBlock(seg, index, starts[index], zoom, laneMap.get(key)));
     });
   } else {
     laneHeader.hidden = true;
@@ -243,6 +264,10 @@ function renderTimeline() {
         ? "在下方输入文字，或添加静音 / 导入音频开始搭建。"
         : "直接在下方输入文字会自动创建项目，也可以新建一个空项目。") + "</span>";
     track.appendChild(empty);
+  }
+  if (focusedId) {
+    const fresh = track.querySelector('.tblock[data-id="' + focusedId + '"]');
+    if (fresh) fresh.focus({ preventScroll: true });
   }
 
   updatePlayhead();
@@ -283,6 +308,11 @@ function makeBlock(seg, index, start, zoom, lane) {
   block.setAttribute("aria-label",
     (KIND_TEXT[seg.kind] || "片段") + "：" +
     (seg.kind === "silence" ? "空白" : (seg.text || "")) +
+    (lane && lane.kind === "tts" && lane.label
+      ? (lane.characters && lane.characters.length
+        ? "，角色 " + lane.characters.join(" / ")
+        : "，声部 " + lane.label)
+      : "") +
     "，时长 " + fmtDuration(segmentDuration(seg)));
   block.title = seg.kind === "tts" && seg.error ? seg.error : (seg.text || "");
   block.addEventListener("keydown", (event) => {
@@ -530,6 +560,7 @@ async function addSilenceDialog() {
       state.selectedId = segment.id;
       closeModal();
       renderTimeline();
+      scrollToSegment(segment.id);
     } catch (error) {
       showToast(error.message);
     }
@@ -547,6 +578,7 @@ async function uploadAudioFile(file) {
     replaceSegment(segment);
     state.selectedId = segment.id;
     renderTimeline();
+    scrollToSegment(segment.id);
     showToast("已导入音频");
   } catch (error) {
     showToast(error.message);
@@ -725,6 +757,16 @@ function scrollToSegment(id) {
   if (top < scroll.scrollTop || top > scroll.scrollTop + scroll.clientHeight - 80) {
     scrollTimelineTo(top - 60);
   }
+  requestAnimationFrame(() => {
+    const block = el("track").querySelector('.tblock[data-id="' + id + '"]');
+    if (!block) return;
+    const view = scroll.getBoundingClientRect();
+    const rect = block.getBoundingClientRect();
+    const ruler = el("ruler").getBoundingClientRect();
+    const left = view.left + ruler.width;
+    if (rect.left < left + 8) scroll.scrollLeft -= left + 8 - rect.left;
+    else if (rect.right > view.right - 12) scroll.scrollLeft += rect.right - view.right + 12;
+  });
 }
 
 /* ------------------------------------------------------------- playback --- */

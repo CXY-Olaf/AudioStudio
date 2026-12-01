@@ -308,6 +308,8 @@ async function selectSession(id) {
   renderHistory();
   renderSession();
   renderTimeline();
+  const timelineScroll = el("timeline-scroll");
+  if (timelineScroll) { timelineScroll.scrollTop = 0; timelineScroll.scrollLeft = 0; }
   await loadStory(id);
   renderStoryButton();
 }
@@ -326,6 +328,8 @@ async function createSession(title) {
   renderHistory();
   renderSession();
   renderTimeline();
+  const timelineScroll = el("timeline-scroll");
+  if (timelineScroll) { timelineScroll.scrollTop = 0; timelineScroll.scrollLeft = 0; }
   renderStoryButton();
   el("input").focus();
   return session;
@@ -339,7 +343,13 @@ async function deleteSession(id) {
     state.storyLoadedFor = null;
   }
   await loadSessions();
-  if (!state.current) { renderSession(); renderTimeline(); renderStoryButton(); }
+  if (!state.current) {
+    renderSession();
+    renderTimeline();
+    const timelineScroll = el("timeline-scroll");
+    if (timelineScroll) { timelineScroll.scrollTop = 0; timelineScroll.scrollLeft = 0; }
+    renderStoryButton();
+  }
 }
 
 async function togglePin(id) {

@@ -534,7 +534,7 @@ input[type="range"] { accent-color: var(--accent); }
   height: 34px;
   position: sticky;
   top: 0;
-  z-index: 17;
+  z-index: 25;
   border-bottom: 1px solid var(--border);
   background: var(--surface-subtle);
 }
@@ -556,11 +556,12 @@ input[type="range"] { accent-color: var(--accent); }
   position: relative;
   min-width: 0;
   height: 100%;
+  background: var(--surface);
   background: color-mix(in srgb, var(--surface) 94%, var(--lane-color, var(--border)));
 }
 .lane-col + .lane-col { border-left: 1px solid var(--line-subtle); }
-.lane-col.lane-silence { background: color-mix(in srgb, var(--canvas) 88%, var(--faint)); }
-.lane-col.lane-audio { background: color-mix(in srgb, var(--audio-bg) 55%, var(--surface)); }
+.lane-col.lane-silence { background: var(--canvas); background: color-mix(in srgb, var(--canvas) 88%, var(--faint)); }
+.lane-col.lane-audio { background: var(--audio-bg); background: color-mix(in srgb, var(--audio-bg) 55%, var(--surface)); }
 .lane-col .tblock { left: 6px; right: 6px; padding: 8px 9px 9px; justify-content: space-between; }
 .lane-col .tblock .t-meta { margin-top: 0; }
 .lane-col .tblock::before { background: var(--lane-color, transparent); }
@@ -570,7 +571,7 @@ input[type="range"] { accent-color: var(--accent); }
 .ruler {
   position: sticky;
   left: 0;
-  z-index: 16;
+  z-index: 30;
   width: 62px;
   flex: none;
   align-self: stretch;
