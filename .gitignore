@@ -6,6 +6,7 @@ __pycache__/
 *.py[cod]
 .runtime/
 data/
+model/
 tests/artifacts/
 launcher/build/
 launcher/dist/
