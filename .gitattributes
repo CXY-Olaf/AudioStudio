@@ -1,0 +1,19 @@
+# normalize text files; keep Windows launchers and binaries intact
+* text=auto
+
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.txt text eol=lf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+*.exe binary
+*.ico binary
+*.wav binary
+*.png binary
+*.jpg binary
+*.zip binary

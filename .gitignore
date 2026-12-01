@@ -1,0 +1,35 @@
+# environments, caches and generated data stay out of version control
+backend/.venv/
+launcher/.venv/
+.venv/
+__pycache__/
+*.py[cod]
+.runtime/
+data/
+tests/artifacts/
+launcher/build/
+launcher/dist/
+build/
+dist/
+node_modules/
+*.log
+.pytest_cache/
+launcher/AudioStudio.spec
+
+# local/private configuration and keys must never be committed
+.env
+.env.*
+llm-config.json
+model-config.json
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+
+# editor / OS noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.tmp
