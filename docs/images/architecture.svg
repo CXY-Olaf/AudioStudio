@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 400" width="920" height="400" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">Audio Studio 架构</title>
+  <desc id="arch-desc">浏览器 UI 通过同源 5302 访问 FastAPI；FastAPI 读写 SQLite、调度 GPT-SoVITS 与 Qwen3-TTS worker，并调用 ffmpeg 合成音频。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#a1a1aa"/>
+    </marker>
+  </defs>
+  <g font-family="Segoe UI, Microsoft YaHei, sans-serif">
+    <rect x="0.5" y="0.5" width="919" height="399" rx="18" fill="#fbfbfc" stroke="#e6e6e9"/>
+
+    <rect x="30" y="150" width="200" height="90" rx="10" fill="#ffffff" stroke="#d4d4d8"/>
+    <text x="50" y="182" font-size="15" font-weight="600" fill="#18181b">浏览器 UI</text>
+    <text x="50" y="206" font-size="11.5" fill="#71717a">时间轴 · 分镜 · 声纹</text>
+    <text x="50" y="223" font-size="11.5" fill="#71717a">无框架 / 零构建</text>
+
+    <rect x="300" y="150" width="220" height="90" rx="10" fill="#18181b" stroke="#18181b"/>
+    <text x="322" y="182" font-size="15" font-weight="600" fill="#ffffff">FastAPI</text>
+    <text x="322" y="206" font-size="11.5" fill="#d4d4d8">同源 :5302 · REST + SSE</text>
+    <text x="322" y="223" font-size="11.5" fill="#a1a1aa">静态前端 + API</text>
+
+    <rect x="650" y="30" width="230" height="70" rx="10" fill="#ffffff" stroke="#d4d4d8"/>
+    <text x="670" y="58" font-size="14" font-weight="600" fill="#18181b">SQLite</text>
+    <text x="670" y="80" font-size="11.5" fill="#71717a">data/studio.db · WAL / 自动备份</text>
+
+    <rect x="650" y="150" width="230" height="90" rx="10" fill="#ffffff" stroke="#d4d4d8"/>
+    <text x="670" y="182" font-size="14" font-weight="600" fill="#18181b">任务调度器</text>
+    <text x="670" y="206" font-size="11.5" fill="#71717a">全局并发 1 · 失败可重试</text>
+    <text x="670" y="223" font-size="11.5" fill="#71717a">revision 过期的任务自动取消</text>
+
+    <rect x="650" y="280" width="230" height="80" rx="10" fill="#ffffff" stroke="#d4d4d8"/>
+    <text x="670" y="308" font-size="13.5" font-weight="600" fill="#18181b">GPT-SoVITS / Qwen3-TTS</text>
+    <text x="670" y="330" font-size="11.5" fill="#71717a">常驻子进程 · 模型自带 Python</text>
+    <text x="670" y="347" font-size="11.5" fill="#71717a">按需加载 · 空闲 30 分钟卸载</text>
+
+    <rect x="300" y="290" width="220" height="70" rx="10" fill="#ffffff" stroke="#d4d4d8"/>
+    <text x="322" y="318" font-size="14" font-weight="600" fill="#18181b">ffmpeg</text>
+    <text x="322" y="340" font-size="11.5" fill="#71717a">拼接 / 静音 / 响度 / WAV·MP3</text>
+
+    <path d="M230 195 H300" fill="none" stroke="#a1a1aa" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <path d="M520 195 H650" fill="none" stroke="#a1a1aa" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <path d="M480 150 V75 H650" fill="none" stroke="#a1a1aa" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <path d="M410 240 V290" fill="none" stroke="#a1a1aa" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <path d="M765 240 V280" fill="none" stroke="#a1a1aa" stroke-width="1.5" marker-end="url(#arrow)"/>
+  </g>
+</svg>

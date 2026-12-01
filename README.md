@@ -123,15 +123,9 @@ launcher\build_exe.cmd
 
 ## 架构
 
-```mermaid
-flowchart LR
-    UI["浏览器 UI<br/>时间轴 / 分镜 / 声纹"] <-->|"同源 :5302"| API["FastAPI<br/>REST + SSE"]
-    API --> DB[("SQLite<br/>data/studio.db")]
-    API --> Q["任务调度器<br/>全局并发 1"]
-    Q --> GPT["GPT-SoVITS worker<br/>模型自带 Python"]
-    Q --> QWEN["Qwen3-TTS worker<br/>模型自带 Python"]
-    API --> FF["ffmpeg<br/>拼接 / 静音 / 响度 / WAV·MP3"]
-```
+<p align="center">
+  <img src="docs/images/architecture.svg" alt="Audio Studio 架构：浏览器 UI、FastAPI、SQLite、任务调度器、两个 TTS worker 与 ffmpeg" width="100%">
+</p>
 
 - 前端是零构建的原生 HTML/CSS/JS，由 FastAPI 在同一端口托管，页面与 API 同源。
 - 两个模型环境互不兼容，因此用常驻子进程 + stdio JSON 协议隔离；模型空闲 30 分钟自动卸载。
