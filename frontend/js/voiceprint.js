@@ -83,7 +83,8 @@ async function openVoiceprint() {
     '<span id="vp-gen-status" class="muted"></span></div>' +
     '<audio id="vp-gen-audio" controls hidden aria-label="生成音色试听"></audio>' +
     '<label class="field"><span>保存名称</span><input id="vp-gen-name" type="text" maxlength="60" placeholder="例如：旁白·温柔男声"></label>' +
-    '<div class="record-row"><button class="btn" id="vp-gen-save" disabled>保存为声纹</button>' +
+    '<div class="record-row"><button class="btn small" id="vp-gen-play" disabled>播放试听</button>' +
+    '<button class="btn" id="vp-gen-save" disabled>保存为声纹</button>' +
     '<span id="vp-gen-save-status" class="muted"></span></div></section>' +
     '<section class="pane-section"><h3>3. 测试声纹 ' +
     '<span class="info-tip" data-tip="选择声音后试听参考，或输入文本测试合成。首次加载模型可能较慢。">!</span></h3>' +
@@ -142,6 +143,14 @@ async function openVoiceprint() {
       ? "Hello, this is a voice test." : "你好，这是声纹测试。");
   }
 
+  function friendlyError(error) {
+    const message = error && error.message ? error.message : String(error);
+    if (error instanceof TypeError && /fetch|network/i.test(message)) {
+      return "无法连接本地服务，请刷新页面后重试";
+    }
+    return message;
+  }
+
   function updateTestVoice() {
     const voice = state.voices.find((item) => item.id === el("vp-test-voice").value);
     const languageSelect = el("vp-test-language");
@@ -195,6 +204,8 @@ async function openVoiceprint() {
     if (audio) { audio.pause(); audio.hidden = true; audio.removeAttribute("src"); }
     const save = el("vp-gen-save");
     if (save) save.disabled = true;
+    const play = el("vp-gen-play");
+    if (play) play.disabled = true;
   }
 
   function selectedSpeaker() {
@@ -291,13 +302,21 @@ async function openVoiceprint() {
       audio.src = generatedUrl;
       audio.play().catch(() => { /* ignore autoplay */ });
       el("vp-gen-save").disabled = false;
-      status.textContent = "已生成，可试听；保存后会由 Base 克隆这一声音";
+      el("vp-gen-play").disabled = false;
+      status.textContent = "已生成；如未自动播放，请点「播放试听」；保存后会由 Base 克隆这一声音";
     } catch (error) {
-      status.textContent = error.message;
-      showToast(error.message);
+      const message = friendlyError(error);
+      status.textContent = message;
+      showToast(message);
     } finally {
       button.disabled = false;
     }
+  });
+
+  el("vp-gen-play").addEventListener("click", () => {
+    const audio = el("vp-gen-audio");
+    if (!audio || !audio.src) return;
+    audio.play().catch(() => showToast("播放失败，请再点一次"));
   });
 
   el("vp-gen-save").addEventListener("click", async () => {
@@ -321,8 +340,9 @@ async function openVoiceprint() {
       status.textContent = "已保存：" + voice.name;
       showToast("参考音色已保存，可在下方测试");
     } catch (error) {
-      status.textContent = error.message;
-      showToast(error.message);
+      const message = friendlyError(error);
+      status.textContent = message;
+      showToast(message);
     } finally {
       button.disabled = false;
     }
@@ -415,8 +435,9 @@ async function openVoiceprint() {
       recorded = null;
       uploaded = null;
     } catch (error) {
-      status.textContent = error.message;
-      showToast(error.message);
+      const message = friendlyError(error);
+      status.textContent = message;
+      showToast(message);
     } finally {
       el("vp-save").disabled = false;
     }
@@ -470,8 +491,9 @@ async function openVoiceprint() {
       status.textContent = "测试完成，可试听";
       audio.play().catch(() => { /* ignore autoplay */ });
     } catch (error) {
-      status.textContent = error.message;
-      showToast(error.message);
+      const message = friendlyError(error);
+      status.textContent = message;
+      showToast(message);
     } finally {
       el("vp-test").disabled = false;
     }
