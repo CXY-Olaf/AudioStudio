@@ -295,6 +295,8 @@ function referenceLanguage(voice) {
   const text = voice.transcript || "";
   if (/[぀-ヿ]/.test(text)) return "日文";
   if (/[一-鿿]/.test(text)) return "中文";
+  if (/[가-힣]/.test(text)) return "韩文";
+  if (/[А-Яа-я]/.test(text)) return "俄文";
   return "英文";
 }
 

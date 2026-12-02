@@ -6,6 +6,7 @@ import uuid
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 
 from .. import audio_io, config, db, engines, schemas
 from ..tts_params import LANG_TO_ENGINE, build_synthesis
@@ -13,6 +14,20 @@ from ..tts_params import LANG_TO_ENGINE, build_synthesis
 router = APIRouter(prefix="/voices", tags=["voices"])
 
 ALLOWED_SUFFIXES = {".wav", ".mp3", ".m4a", ".ogg", ".webm", ".flac", ".aac"}
+
+QWEN_VOICE_LANGUAGES = ["中文", "英文", "日文", "韩文", "德文", "法文", "俄文",
+                        "葡萄牙文", "西班牙文", "意大利文"]
+QWEN_CUSTOM_SPEAKERS = [
+    {"id": "vivian", "name": "Vivian", "language": "中文", "note": "明亮年轻女声"},
+    {"id": "serena", "name": "Serena", "language": "中文", "note": "温暖柔和女声"},
+    {"id": "uncle_fu", "name": "Uncle_Fu", "language": "中文", "note": "低沉醇厚男声"},
+    {"id": "dylan", "name": "Dylan", "language": "中文", "note": "北京青年男声"},
+    {"id": "eric", "name": "Eric", "language": "中文", "note": "成都男声，略带沙哑"},
+    {"id": "ryan", "name": "Ryan", "language": "英文", "note": "节奏感强的男声"},
+    {"id": "aiden", "name": "Aiden", "language": "英文", "note": "阳光美式男声"},
+    {"id": "ono_anna", "name": "Ono_Anna", "language": "日文", "note": "轻快日语女声"},
+    {"id": "sohee", "name": "Sohee", "language": "韩文", "note": "温暖韩语女声"},
+]
 
 
 def _load_or_404(voice_id):
@@ -27,6 +42,56 @@ def list_voices(model: str | None = None):
     if model and model not in config.ENGINES:
         raise HTTPException(400, "未知模型: %s" % model)
     return db.list_voices(model)
+
+
+@router.get("/qwen/speakers")
+def qwen_speakers():
+    return {"speakers": QWEN_CUSTOM_SPEAKERS, "languages": QWEN_VOICE_LANGUAGES}
+
+
+@router.post("/qwen/preview")
+async def qwen_voice_preview(body: schemas.QwenVoicePreview):
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(400, "试听文本不能为空")
+    if body.language not in QWEN_VOICE_LANGUAGES:
+        raise HTTPException(400, "不支持的试听语言: %s" % body.language)
+    language = LANG_TO_ENGINE["qwen"][body.language]
+    instruct = (body.instruct or "").strip()
+    params = {"text": text, "language": language, "seed": 42, "max_new_tokens": 1024}
+    if body.mode == "custom":
+        speaker = (body.speaker or "").strip().lower()
+        allowed = {item["id"] for item in QWEN_CUSTOM_SPEAKERS}
+        if speaker not in allowed:
+            raise HTTPException(400, "请选择受支持的预设音色")
+        params.update({"speaker": speaker, "instruct": instruct or None})
+        op = "custom_voice"
+    else:
+        if not instruct:
+            raise HTTPException(400, "请填写声音描述")
+        params["instruct"] = instruct
+        op = "voice_design"
+
+    target = config.RUNTIME_DIR / "tmp" / ("qwen-voice-%s.wav" % uuid.uuid4().hex)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        _, duration = await asyncio.to_thread(engines.voice_sample, "qwen", op, params, target)
+        if not target.is_file():
+            raise HTTPException(500, "试听音频未生成")
+        if not 3 <= duration <= 30:
+            raise HTTPException(400, "生成音频 %.1f 秒；参考音需 3–30 秒，请调整试听文本" % duration)
+    except HTTPException:
+        target.unlink(missing_ok=True)
+        raise
+    except engines.EngineError as exc:
+        target.unlink(missing_ok=True)
+        raise HTTPException(502, str(exc))
+    except Exception as exc:
+        target.unlink(missing_ok=True)
+        raise HTTPException(500, str(exc))
+    return FileResponse(str(target), media_type="audio/wav", filename="qwen-voice.wav",
+                        content_disposition_type="inline",
+                        background=BackgroundTask(lambda: target.unlink(missing_ok=True)))
 
 
 @router.post("", status_code=201)

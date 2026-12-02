@@ -49,6 +49,42 @@ def test_voice_upload_converts_mp3_and_tests(client):
     assert client.delete("/api/voices/" + voice["id"]).status_code == 200
 
 
+def test_qwen_generated_voice_preview_can_be_saved_as_reference(client):
+    catalog = client.get("/api/voices/qwen/speakers").json()
+    assert len(catalog["speakers"]) == 9
+    assert "中文" in catalog["languages"]
+
+    text = "你好，这是预设音色的试听文本，用来生成一段参考录音。"
+    response = client.post("/api/voices/qwen/preview", json={
+        "mode": "custom", "text": text, "language": "中文",
+        "speaker": "vivian", "instruct": "温柔一点",
+    })
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("audio/wav")
+    assert len(response.content) > 1000
+
+    voice = client.post("/api/voices",
+                        files={"file": ("generated.wav", response.content, "audio/wav")},
+                        data={"name": "预设音色测试", "model": "qwen", "transcript": text}).json()
+    assert voice["model"] == "qwen" and voice["kind"] == "personal"
+    stored = db.resolve_data_path(voice["audio_path"])
+    duration, _ = audio_io.probe_media(stored)
+    assert config.VOICE_MIN_SECONDS <= duration <= config.VOICE_MAX_SECONDS
+
+    design = client.post("/api/voices/qwen/preview", json={
+        "mode": "design", "text": text, "language": "中文",
+        "instruct": "低沉、克制的中年男声",
+    })
+    assert design.status_code == 200, design.text
+    assert client.post("/api/voices/qwen/preview", json={
+        "mode": "custom", "text": text, "language": "中文", "speaker": "not-a-speaker",
+    }).status_code == 400
+    assert client.post("/api/voices/qwen/preview", json={
+        "mode": "design", "text": text, "language": "中文",
+    }).status_code == 400
+    assert client.delete("/api/voices/" + voice["id"]).status_code == 200
+
+
 def test_hidden_builtin_voice_is_not_selectable(client):
     relative = "voices/hidden-test.wav"
     target = db.resolve_data_path(relative)

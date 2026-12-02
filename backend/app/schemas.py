@@ -52,6 +52,14 @@ class VoiceTest(BaseModel):
     speed: float | None = Field(default=None, ge=0.5, le=2.0)
 
 
+class QwenVoicePreview(BaseModel):
+    mode: Literal["custom", "design"]
+    text: str = Field(min_length=1, max_length=1000)
+    language: str = "中文"
+    speaker: str | None = Field(default=None, max_length=80)
+    instruct: str | None = Field(default=None, max_length=500)
+
+
 class SettingsUpdate(BaseModel):
     values: dict
 

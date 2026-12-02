@@ -27,10 +27,10 @@ Audio Studio 是一个面向 Windows 的本地语音加工台，接入 GPT-SoVIT
 | 能力 | 说明 |
 |---|---|
 | **时间轴** | 文字 / 静音 / 导入音频按纵向时间轴排列，并按角色/声音分列，默认等宽；列宽可拖动调整、双击恢复，列多时横向滚动；拖动排序，静音块可直接拖拽改时长，逐块试听 |
-| **双 TTS 引擎** | GPT-SoVITS v2（中/英/日）与 Qwen3-TTS（中/英）；各自使用模型自带 Python，常驻进程、按需加载 |
+| **双 TTS 引擎** | GPT-SoVITS v2（中/英/日）与 Qwen3-TTS 1.7B（10 种语言）；各自使用模型自带 Python，常驻进程、按需加载 |
 | **剧情模式** | 输入小说 / 剧本，AI 输出标准分镜 JSON；支持「有旁白」与「无旁白 · 情感停顿」两种风格，并保留剧本里的显式静音标注 |
 | **声音控制** | 每个角色可选择模型、声音、语言、语速；支持中文 GPT 参考音提示与 Qwen 声音切换 |
-| **声纹** | 左侧「声纹录入与测试」：麦克风录音或上传 3–30 秒音频，保存后可立即试听参考音和测试合成 |
+| **声纹** | 左侧「声纹录入与测试」：可录音/上传参考音，也可用 Qwen 1.7B 的 9 个预设音色或文字描述生成参考音；保存后用 Base 克隆，立即试听和测试合成 |
 | **成品输出** | WAV / MP3、32 / 44.1 / 48 kHz、可选响度统一；成品可直接试听和下载 |
 | **本机优先** | 数据库、音频、声音和备份都在本机 `data\`；模型目录只读；不引入前端构建和 node_modules |
 
@@ -54,8 +54,8 @@ Audio Studio 是一个面向 Windows 的本地语音加工台，接入 GPT-SoVIT
 |---|---|
 | 系统 | Windows 10 / 11 64-bit |
 | Python | 3.10+，用于后端和桌面启动器；两个模型仍使用各自部署里的 Python |
-| 模型 | GPT-SoVITS v2 与 Qwen3-TTS 0.6B 的本地部署，需自行准备，仓库不提供权重 |
-| GPU | Qwen worker 需要 NVIDIA CUDA；GPT 可以用 CPU，但会明显更慢 |
+| 模型 | GPT-SoVITS v2 与 Qwen3-TTS 1.7B（Base / CustomVoice / VoiceDesign）的本地部署，需自行准备，仓库不提供权重 |
+| GPU | Qwen worker 需要 NVIDIA CUDA；1.7B 在 8GB 显存上属于临界，建议 12GB 以上；GPT 可以用 CPU，但会明显更慢 |
 | ffmpeg | 成品合成需要 ffmpeg / ffprobe；优先使用 GPT 部署目录里的版本，也可以放到 PATH 或用环境变量指定 |
 | 可选 | 剧情模式需要一个 OpenAI 兼容接口（如 DeepSeek）；不配置也能使用普通时间轴 |
 | 前端 | 原生 HTML/CSS/JS，不需要 Node.js 或前端构建 |
@@ -93,7 +93,7 @@ backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 
 ### 3. 准备 TTS 模型
 
-Audio Studio 不下载、也不再分发模型权重。使用 GPT-SoVITS v2 和 Qwen3-TTS 0.6B 的官方发布，并把部署整理成程序默认期望的目录：
+Audio Studio 不下载、也不再分发模型权重。使用 GPT-SoVITS v2 和 Qwen3-TTS 1.7B 的官方发布，并把部署整理成程序默认期望的目录：
 
 ```text
 model\
@@ -105,14 +105,28 @@ model\
 │   └── tools\i18n\...
 └── Qwen3-TTS\
     ├── runtime\Scripts\python.exe
-    └── models\Qwen3-TTS-12Hz-0.6B-Base\
+    └── models\
+        ├── Qwen3-TTS-12Hz-1.7B-Base\
+        ├── Qwen3-TTS-12Hz-1.7B-CustomVoice\
+        └── Qwen3-TTS-12Hz-1.7B-VoiceDesign\
+```
+
+其中 **Base** 负责时间轴合成，**CustomVoice** 和 **VoiceDesign** 只在「声纹录入与测试」里用来生成参考音。
+
+```bat
+huggingface-cli download Qwen/Qwen3-TTS-12Hz-1.7B-Base ^
+  --local-dir model\Qwen3-TTS\models\Qwen3-TTS-12Hz-1.7B-Base
+huggingface-cli download Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice ^
+  --local-dir model\Qwen3-TTS\models\Qwen3-TTS-12Hz-1.7B-CustomVoice
+huggingface-cli download Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign ^
+  --local-dir model\Qwen3-TTS\models\Qwen3-TTS-12Hz-1.7B-VoiceDesign
 ```
 
 说明：
 
 - 这是本项目约定的部署布局，不一定与上游压缩包解压后的结构完全一致；需要把对应部署整理到这些目录，或建立目录映射。
 - 如果模型放在别处，把 `STUDIO_MODEL_ROOT` 指向一个包含上述两个子目录的根目录即可。
-- GPT 目录里的 `runtime\python.exe`、`ffmpeg.exe`、`ffprobe.exe` 和预训练权重都需要齐全；Qwen 目录需要 `runtime\Scripts\python.exe` 和 `models\Qwen3-TTS-12Hz-0.6B-Base\`。
+- GPT 目录里的 `runtime\python.exe`、`ffmpeg.exe`、`ffprobe.exe` 和预训练权重都需要齐全；Qwen 目录需要 `runtime\Scripts\python.exe` 和三个 `Qwen3-TTS-12Hz-1.7B-*` 模型目录。
 - 模型加载在首次生成时进行（通常几十秒），之后常驻显存；空闲 30 分钟自动卸载。
 - 模型目录只读；权重和第三方代码的使用请遵循各自上游许可。
 
@@ -161,6 +175,7 @@ launcher\build_exe.cmd
 | `STUDIO_MODEL_ROOT` | 模型根目录，下面应包含 `GPT-SoVITS-v3lora-20250228\` 和 `Qwen3-TTS\` |
 | `STUDIO_RUNTIME_DIR` | 缓存、临时文件和日志目录，默认是仓库内的 `.runtime\` |
 | `STUDIO_FFMPEG` / `STUDIO_FFPROBE` | ffmpeg / ffprobe 可执行文件路径；未设置时依次查找 GPT 目录和 PATH |
+| `STUDIO_QWEN_MODEL_DIR` / `STUDIO_QWEN_CUSTOM_MODEL_DIR` / `STUDIO_QWEN_DESIGN_MODEL_DIR` | 分别覆盖 Base / CustomVoice / VoiceDesign 的模型目录 |
 | `STUDIO_ENGINE_MOCK` | 设为 `1` 时使用 mock 引擎，不加载真实模型 |
 
 ## 示例
@@ -239,7 +254,7 @@ tests\run_tests.cmd          快速测试（mock 引擎，无 GPU / 模型）
 tests\run_tests.cmd --slow   追加真实 GPU 冒烟
 ```
 
-快速测试需要后端虚拟环境和 ffmpeg / ffprobe（可以是 PATH 或 GPT 部署目录中的版本），但不需要 TTS 权重。当前测试：**38 passed**。测试使用独立端口与 `tests\artifacts\` 数据目录，不会碰正式数据；成功后会清理产物。
+快速测试需要后端虚拟环境和 ffmpeg / ffprobe（可以是 PATH 或 GPT 部署目录中的版本），但不需要 TTS 权重。当前快速测试：**37 passed**。测试使用独立端口与 `tests\artifacts\` 数据目录，不会碰正式数据；成功后会清理产物。
 
 ## 文档
 

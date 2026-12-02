@@ -10,8 +10,14 @@ from . import config, db
 LANG_TO_ENGINE = {
     "gpt": {"中文": "zh", "英文": "en", "日文": "ja",
             "Chinese": "zh", "English": "en", "Japanese": "ja"},
-    "qwen": {"自动": "Auto", "中文": "Chinese", "英文": "English",
-             "Auto": "Auto", "Chinese": "Chinese", "English": "English"},
+    "qwen": {
+        "自动": "Auto", "中文": "Chinese", "英文": "English", "日文": "Japanese",
+        "韩文": "Korean", "德文": "German", "法文": "French", "俄文": "Russian",
+        "葡萄牙文": "Portuguese", "西班牙文": "Spanish", "意大利文": "Italian",
+        "Auto": "Auto", "Chinese": "Chinese", "English": "English", "Japanese": "Japanese",
+        "Korean": "Korean", "German": "German", "French": "French", "Russian": "Russian",
+        "Portuguese": "Portuguese", "Spanish": "Spanish", "Italian": "Italian",
+    },
 }
 
 

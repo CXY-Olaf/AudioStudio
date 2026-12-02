@@ -1,34 +1,80 @@
 """Qwen3-TTS worker: persistent stdio JSON-lines server (runs under the Qwen
-venv Python). Model loads lazily, voice prompts are cached per reference."""
+venv Python). Three 1.7B roles share one GPU and are loaded lazily:
 
+    base    voice cloning (generation)
+    custom  CustomVoice presets for creating reference material
+    design  VoiceDesign for creating reference material
+
+Only one role stays resident; switching roles unloads the previous checkpoint
+so an 8 GB GPU does not need two 1.7B models at once.
+"""
+
+import gc
 import json
 import os
 from pathlib import Path
 import sys
 
-DEFAULT_MODEL_DIR = (Path(__file__).resolve().parents[4] / "model" / "Qwen3-TTS" /
-                     "models" / "Qwen3-TTS-12Hz-0.6B-Base")
-MODEL_DIR = Path(os.environ.get("STUDIO_QWEN_MODEL_DIR") or DEFAULT_MODEL_DIR)
+DEFAULT_MODEL_DIRS = {
+    "base": (Path(__file__).resolve().parents[4] / "model" / "Qwen3-TTS" /
+             "models" / "Qwen3-TTS-12Hz-1.7B-Base"),
+    "custom": (Path(__file__).resolve().parents[4] / "model" / "Qwen3-TTS" /
+               "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice"),
+    "design": (Path(__file__).resolve().parents[4] / "model" / "Qwen3-TTS" /
+               "models" / "Qwen3-TTS-12Hz-1.7B-VoiceDesign"),
+}
+ENV_NAMES = {
+    "base": "STUDIO_QWEN_MODEL_DIR",
+    "custom": "STUDIO_QWEN_CUSTOM_MODEL_DIR",
+    "design": "STUDIO_QWEN_DESIGN_MODEL_DIR",
+}
+MODEL_DIRS = {
+    role: Path(os.environ.get(ENV_NAMES[role]) or default)
+    for role, default in DEFAULT_MODEL_DIRS.items()
+}
 
 _model = None
+_loaded_role = None
 _prompt = None
 _prompt_key = None
 
 
-def _ensure_model():
-    global _model
-    if _model is not None:
+def _unload_model():
+    global _model, _loaded_role, _prompt, _prompt_key
+    _model = None
+    _loaded_role = None
+    _prompt = None
+    _prompt_key = None
+    gc.collect()
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
+def _ensure_model(role):
+    global _model, _loaded_role
+    if role not in MODEL_DIRS:
+        raise ValueError("unknown Qwen role: %s" % role)
+    if _model is not None and _loaded_role == role:
         return _model
+    _unload_model()
     import torch
     from qwen_tts import Qwen3TTSModel
 
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA GPU 不可用")
+    directory = MODEL_DIRS[role]
+    if not directory.is_dir():
+        raise RuntimeError("模型目录不存在：%s" % directory)
     torch.set_num_threads(4)
     _model = Qwen3TTSModel.from_pretrained(
-        MODEL_DIR, device_map="cuda:0",
+        directory, device_map="cuda:0",
         dtype=torch.bfloat16, attn_implementation="sdpa",
     )
+    _loaded_role = role
     return _model
 
 
@@ -50,21 +96,10 @@ def _voice_prompt(model, voice_audio, voice_text):
     return _prompt
 
 
-def synthesize(params):
+def _write_audio(wavs, rate, params):
     import numpy as np
     import soundfile as sf
-    import torch
 
-    model = _ensure_model()
-    torch.manual_seed(int(params.get("seed", 42)))
-    prompt = _voice_prompt(model, params["voice_audio"], params["voice_text"])
-    with torch.inference_mode():
-        wavs, rate = model.generate_voice_clone(
-            text=params["text"], language=params.get("language", "Auto"),
-            voice_clone_prompt=prompt,
-            max_new_tokens=int(params.get("max_new_tokens", 1024)),
-        )
-    torch.cuda.synchronize()
     if len(wavs) != 1:
         raise ValueError("Expected one synthesized waveform")
     audio = np.asarray(wavs[0], dtype=np.float32).reshape(-1)
@@ -84,9 +119,60 @@ def synthesize(params):
     return {"output_path": str(output_path), "sample_rate": rate, "duration": len(audio) / rate}
 
 
+def synthesize(params):
+    import torch
+
+    model = _ensure_model("base")
+    torch.manual_seed(int(params.get("seed", 42)))
+    prompt = _voice_prompt(model, params["voice_audio"], params["voice_text"])
+    with torch.inference_mode():
+        wavs, rate = model.generate_voice_clone(
+            text=params["text"], language=params.get("language", "Auto"),
+            voice_clone_prompt=prompt,
+            max_new_tokens=int(params.get("max_new_tokens", 1024)),
+        )
+    torch.cuda.synchronize()
+    return _write_audio(wavs, rate, params)
+
+
+def custom_voice(params):
+    import torch
+
+    model = _ensure_model("custom")
+    torch.manual_seed(int(params.get("seed", 42)))
+    instruct = (params.get("instruct") or "").strip() or None
+    with torch.inference_mode():
+        wavs, rate = model.generate_custom_voice(
+            text=params["text"], speaker=params["speaker"],
+            language=params.get("language", "Chinese"), instruct=instruct,
+            max_new_tokens=int(params.get("max_new_tokens", 1024)),
+        )
+    torch.cuda.synchronize()
+    return _write_audio(wavs, rate, params)
+
+
+def voice_design(params):
+    import torch
+
+    model = _ensure_model("design")
+    torch.manual_seed(int(params.get("seed", 42)))
+    instruct = (params.get("instruct") or "").strip()
+    if not instruct:
+        raise ValueError("请填写声音描述")
+    with torch.inference_mode():
+        wavs, rate = model.generate_voice_design(
+            text=params["text"], instruct=instruct,
+            language=params.get("language", "Chinese"),
+            max_new_tokens=int(params.get("max_new_tokens", 1024)),
+        )
+    torch.cuda.synchronize()
+    return _write_audio(wavs, rate, params)
+
+
 def main():
     import torch
-    banner = {"ready": True, "sample_rate": 24000}
+
+    banner = {"ready": True, "sample_rate": 24000, "roles": sorted(MODEL_DIRS)}
     try:
         banner["gpu"] = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"
     except Exception:
@@ -108,6 +194,10 @@ def main():
                 result = {"pong": True}
             elif op == "synthesize":
                 result = synthesize(params)
+            elif op == "custom_voice":
+                result = custom_voice(params)
+            elif op == "voice_design":
+                result = voice_design(params)
             elif op == "shutdown":
                 print(json.dumps({"id": request_id, "op": "response", "ok": True, "result": {}},
                                  ensure_ascii=False), flush=True)

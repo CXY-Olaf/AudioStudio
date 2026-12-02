@@ -153,7 +153,8 @@ function modelSpec(id) {
 }
 
 function modelName(id) {
-  return id === "gpt" ? "GPT-SoVITS v2" : id === "qwen" ? "Qwen3-TTS 0.6B" : id;
+  const model = (state.models || []).find((item) => item.id === id);
+  return model ? model.name : (id === "gpt" ? "GPT-SoVITS v2" : id === "qwen" ? "Qwen3-TTS" : id);
 }
 
 const SAMPLE_IDS = {

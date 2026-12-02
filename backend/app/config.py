@@ -31,6 +31,26 @@ MODEL_ROOT = Path(os.environ.get("STUDIO_MODEL_ROOT") or (COLLECTION / "model"))
 GPT_ROOT = MODEL_ROOT / "GPT-SoVITS-v3lora-20250228"
 QWEN_ROOT = MODEL_ROOT / "Qwen3-TTS"
 
+def _qwen_model_dir(env_name, preferred, fallback=None):
+    configured = os.environ.get(env_name)
+    if configured:
+        return Path(configured).resolve()
+    has_weights = (preferred / "config.json").is_file() and any(preferred.glob("*.safetensors"))
+    if has_weights or not fallback:
+        return preferred.resolve()
+    return fallback.resolve() if fallback.is_dir() else preferred.resolve()
+
+
+# Keep the old 0.6B Base as a transition fallback until the 1.7B download is complete.
+QWEN_BASE_MODEL_DIR = _qwen_model_dir(
+    "STUDIO_QWEN_MODEL_DIR", QWEN_ROOT / "models" / "Qwen3-TTS-12Hz-1.7B-Base",
+    QWEN_ROOT / "models" / "Qwen3-TTS-12Hz-0.6B-Base")
+QWEN_CUSTOM_MODEL_DIR = _qwen_model_dir(
+    "STUDIO_QWEN_CUSTOM_MODEL_DIR", QWEN_ROOT / "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice")
+QWEN_DESIGN_MODEL_DIR = _qwen_model_dir(
+    "STUDIO_QWEN_DESIGN_MODEL_DIR", QWEN_ROOT / "models" / "Qwen3-TTS-12Hz-1.7B-VoiceDesign")
+QWEN_ENGINE_NAME = "Qwen3-TTS 1.7B" if "1.7B" in QWEN_BASE_MODEL_DIR.name else "Qwen3-TTS 0.6B"
+
 GPT_PYTHON = GPT_ROOT / "runtime" / "python.exe"
 QWEN_PYTHON = QWEN_ROOT / "runtime" / "Scripts" / "python.exe"
 
@@ -114,10 +134,11 @@ ENGINES = {
     },
     "qwen": {
         "id": "qwen",
-        "name": "Qwen3-TTS 0.6B",
+        "name": QWEN_ENGINE_NAME,
         "worker": Path(__file__).resolve().parent / "workers" / "worker_qwen.py",
         "python": QWEN_PYTHON,
-        "languages": ["自动", "中文", "英文"],
+        "languages": ["自动", "中文", "英文", "日文", "韩文", "德文", "法文", "俄文",
+                      "葡萄牙文", "西班牙文", "意大利文"],
         "default_language": "自动",
         "sample_rate": 24000,
         "params": {

@@ -1,5 +1,32 @@
-/* Voiceprint entry: record/upload a reference voice, save it, and test synthesis. */
+/* Voiceprint entry: record/upload a reference voice, generate one with Qwen,
+   save it, and test synthesis. */
 "use strict";
+
+const QWEN_GENERATED_LANGUAGES = ["中文", "英文", "日文", "韩文", "德文", "法文", "俄文",
+                                  "葡萄牙文", "西班牙文", "意大利文"];
+const QWEN_SAMPLE_TEXT = {
+  中文: "你好，这是新的参考音色，希望你喜欢这个声音。",
+  英文: "Hello, this is a new reference voice for the studio.",
+  日文: "こんにちは、これは新しい参考音色のテストです。",
+  韩文: "안녕하세요. 이것은 새로운 참고 음성 테스트입니다.",
+  德文: "Hallo, dies ist ein neuer Referenzstimmentest.",
+  法文: "Bonjour, ceci est un test de nouvelle voix de référence.",
+  俄文: "Здравствуйте, это тест нового эталонного голоса.",
+  葡萄牙文: "Olá, este é um teste de uma nova voz de referência.",
+  西班牙文: "Hola, esta es una prueba de una nueva voz de referencia.",
+  意大利文: "Ciao, questo è un test di una nuova voce di riferimento.",
+};
+const QWEN_SPEAKER_FALLBACK = [
+  { id: "vivian", name: "Vivian", language: "中文", note: "明亮年轻女声" },
+  { id: "serena", name: "Serena", language: "中文", note: "温暖柔和女声" },
+  { id: "uncle_fu", name: "Uncle_Fu", language: "中文", note: "低沉醇厚男声" },
+  { id: "dylan", name: "Dylan", language: "中文", note: "北京青年男声" },
+  { id: "eric", name: "Eric", language: "中文", note: "成都男声，略带沙哑" },
+  { id: "ryan", name: "Ryan", language: "英文", note: "节奏感强的男声" },
+  { id: "aiden", name: "Aiden", language: "英文", note: "阳光美式男声" },
+  { id: "ono_anna", name: "Ono_Anna", language: "日文", note: "轻快日语女声" },
+  { id: "sohee", name: "Sohee", language: "韩文", note: "温暖韩语女声" },
+];
 
 function initVoiceprint() {
   const button = el("btn-voiceprint");
@@ -8,6 +35,11 @@ function initVoiceprint() {
 
 async function openVoiceprint() {
   try { await refreshModelsVoicesSettings(); } catch (_) { /* ignore */ }
+  let voiceCatalog = { speakers: QWEN_SPEAKER_FALLBACK, languages: QWEN_GENERATED_LANGUAGES };
+  try {
+    const data = await api("/voices/qwen/speakers");
+    if (Array.isArray(data.speakers) && data.speakers.length) voiceCatalog = data;
+  } catch (_) { /* use built-in fallback */ }
   const models = state.models.map((model) =>
     '<option value="' + model.id + '"' + (model.id === currentModel() ? " selected" : "") + ">" +
     model.name + "</option>").join("");
@@ -33,7 +65,27 @@ async function openVoiceprint() {
     '<textarea id="vp-transcript" rows="3" placeholder="录音里说的每个字"></textarea></label>' +
     '<div class="record-row"><button class="btn primary" id="vp-save">保存声纹</button>' +
     '<span id="vp-save-status" class="muted"></span></div></section>' +
-    '<section class="pane-section"><h3>2. 测试声纹 ' +
+    '<section class="pane-section"><h3>2. 生成参考音色（Qwen 1.7B） ' +
+    '<span class="info-tip" data-tip="预设音色使用 CustomVoice，文字设计使用 VoiceDesign。生成后可试听；保存为声纹后，时间轴会用 Base 克隆这一声音。">!</span></h3>' +
+    '<div class="vp-mode-tabs" role="group" aria-label="生成方式">' +
+    '<button class="btn small primary" id="vp-mode-custom" aria-pressed="true">预设音色</button>' +
+    '<button class="btn small" id="vp-mode-design" aria-pressed="false">文字设计</button></div>' +
+    '<div id="vp-custom-fields">' +
+    '<label class="field"><span>预设音色</span><select id="vp-speaker"></select></label>' +
+    '<label class="field"><span>风格指令</span><input id="vp-instruct" type="text" maxlength="240" placeholder="可选，如：温柔、慢一点"></label>' +
+    '</div>' +
+    '<div id="vp-design-fields" hidden>' +
+    '<label class="field"><span>声音描述</span><textarea id="vp-design" rows="3" maxlength="500" placeholder="例如：低沉、克制、略带沙哑的中年男声"></textarea></label>' +
+    '</div>' +
+    '<label class="field"><span>语言</span><select id="vp-gen-language"></select></label>' +
+    '<label class="field"><span>试听文本</span><textarea id="vp-gen-text" rows="3" maxlength="500"></textarea></label>' +
+    '<div class="record-row"><button class="btn primary" id="vp-generate">生成试听</button>' +
+    '<span id="vp-gen-status" class="muted"></span></div>' +
+    '<audio id="vp-gen-audio" controls hidden aria-label="生成音色试听"></audio>' +
+    '<label class="field"><span>保存名称</span><input id="vp-gen-name" type="text" maxlength="60" placeholder="例如：旁白·温柔男声"></label>' +
+    '<div class="record-row"><button class="btn" id="vp-gen-save" disabled>保存为声纹</button>' +
+    '<span id="vp-gen-save-status" class="muted"></span></div></section>' +
+    '<section class="pane-section"><h3>3. 测试声纹 ' +
     '<span class="info-tip" data-tip="选择声音后试听参考，或输入文本测试合成。首次加载模型可能较慢。">!</span></h3>' +
     '<label class="field"><span>声音</span><select id="vp-test-voice"></select></label>' +
     '<label class="field"><span>语言</span><select id="vp-test-language"></select></label>' +
@@ -53,6 +105,10 @@ async function openVoiceprint() {
   let uploaded = null;
   let previewUrl = null;
   let resultUrl = null;
+  let generatedUrl = null;
+  let generatedFile = null;
+  let generatedText = "";
+  let generatedMode = "custom";
 
   function stopRecording() {
     if (recorder && recorder.state !== "inactive") {
@@ -82,9 +138,8 @@ async function openVoiceprint() {
   }
 
   function defaultTestText(language) {
-    if (language === "英文") return "Hello, this is a voice test.";
-    if (language === "日文") return "こんにちは、これは声紋テストです。";
-    return "你好，这是声纹测试。";
+    return QWEN_SAMPLE_TEXT[language] || (language === "英文"
+      ? "Hello, this is a voice test." : "你好，这是声纹测试。");
   }
 
   function updateTestVoice() {
@@ -122,8 +177,160 @@ async function openVoiceprint() {
     updateTestVoice();
   }
 
+  function generatedLanguage() {
+    return el("vp-gen-language").value || "中文";
+  }
+
+  function fillGeneratedText() {
+    const text = QWEN_SAMPLE_TEXT[generatedLanguage()] || QWEN_SAMPLE_TEXT["中文"];
+    const target = el("vp-gen-text");
+    if (target) target.value = text;
+  }
+
+  function invalidateGenerated() {
+    generatedFile = null;
+    generatedText = "";
+    if (generatedUrl) { URL.revokeObjectURL(generatedUrl); generatedUrl = null; }
+    const audio = el("vp-gen-audio");
+    if (audio) { audio.pause(); audio.hidden = true; audio.removeAttribute("src"); }
+    const save = el("vp-gen-save");
+    if (save) save.disabled = true;
+  }
+
+  function selectedSpeaker() {
+    const id = el("vp-speaker").value;
+    return (voiceCatalog.speakers || []).find((item) => item.id === id) || null;
+  }
+
+  function setGeneratedMode(mode) {
+    generatedMode = mode;
+    const custom = mode === "custom";
+    el("vp-mode-custom").classList.toggle("primary", custom);
+    el("vp-mode-design").classList.toggle("primary", !custom);
+    el("vp-mode-custom").setAttribute("aria-pressed", String(custom));
+    el("vp-mode-design").setAttribute("aria-pressed", String(!custom));
+    el("vp-custom-fields").hidden = !custom;
+    el("vp-design-fields").hidden = custom;
+    const name = el("vp-gen-name");
+    if (name && !name.value.trim()) name.value = custom ? "预设音色声纹" : "设计音色声纹";
+    invalidateGenerated();
+  }
+
+  function populateGeneratedOptions() {
+    const speakers = voiceCatalog.speakers && voiceCatalog.speakers.length
+      ? voiceCatalog.speakers : QWEN_SPEAKER_FALLBACK;
+    const languages = voiceCatalog.languages && voiceCatalog.languages.length
+      ? voiceCatalog.languages : QWEN_GENERATED_LANGUAGES;
+    el("vp-speaker").innerHTML = speakers.map((item) =>
+      '<option value="' + esc(item.id) + '">' + esc(item.name) + " · " + esc(item.note || item.language || "") +
+      "</option>").join("");
+    el("vp-gen-language").innerHTML = languages.map((language) =>
+      '<option value="' + esc(language) + '">' + esc(language) + "</option>").join("");
+    if (speakers[0]) {
+      el("vp-speaker").value = speakers[0].id;
+      if (languages.includes(speakers[0].language)) el("vp-gen-language").value = speakers[0].language;
+    }
+    fillGeneratedText();
+    setGeneratedMode("custom");
+  }
+
+  el("vp-mode-custom").addEventListener("click", () => setGeneratedMode("custom"));
+  el("vp-mode-design").addEventListener("click", () => setGeneratedMode("design"));
+  el("vp-speaker").addEventListener("change", () => {
+    const speaker = selectedSpeaker();
+    if (speaker && speaker.language && [...el("vp-gen-language").options].some((o) => o.value === speaker.language)) {
+      el("vp-gen-language").value = speaker.language;
+    }
+    fillGeneratedText();
+    invalidateGenerated();
+    const name = el("vp-gen-name");
+    if (name) name.value = speaker ? speaker.name + " 声纹" : "预设音色声纹";
+  });
+  el("vp-gen-language").addEventListener("change", () => {
+    fillGeneratedText();
+    invalidateGenerated();
+  });
+
+  el("vp-generate").addEventListener("click", async () => {
+    const text = el("vp-gen-text").value.trim();
+    if (!text) return showToast("请填写试听文本");
+    const language = generatedLanguage();
+    const payload = { mode: generatedMode, text, language };
+    if (generatedMode === "custom") {
+      payload.speaker = el("vp-speaker").value;
+      payload.instruct = el("vp-instruct").value.trim();
+    } else {
+      payload.instruct = el("vp-design").value.trim();
+      if (!payload.instruct) return showToast("请填写声音描述");
+    }
+    const status = el("vp-gen-status");
+    const button = el("vp-generate");
+    status.textContent = "正在生成试听；首次加载或切换 1.7B 模型可能较慢…";
+    button.disabled = true;
+    try {
+      const response = await fetch(apiFile("/voices/qwen/preview"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        let detail = response.statusText;
+        try {
+          const data = await response.json();
+          if (data.detail) detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+        } catch (_) { /* ignore */ }
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      if (generatedUrl) URL.revokeObjectURL(generatedUrl);
+      generatedUrl = URL.createObjectURL(blob);
+      generatedFile = new File([blob], "qwen-reference.wav", { type: "audio/wav" });
+      generatedText = text;
+      const audio = el("vp-gen-audio");
+      audio.hidden = false;
+      audio.src = generatedUrl;
+      audio.play().catch(() => { /* ignore autoplay */ });
+      el("vp-gen-save").disabled = false;
+      status.textContent = "已生成，可试听；保存后会由 Base 克隆这一声音";
+    } catch (error) {
+      status.textContent = error.message;
+      showToast(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  el("vp-gen-save").addEventListener("click", async () => {
+    if (!generatedFile) return showToast("请先生成试听音频");
+    const text = el("vp-gen-text").value.trim();
+    if (text !== generatedText) return showToast("试听文本已修改，请重新生成");
+    const name = el("vp-gen-name").value.trim() || "Qwen 参考音色";
+    const form = new FormData();
+    form.append("file", generatedFile, name + ".wav");
+    form.append("name", name.slice(0, 60));
+    form.append("model", "qwen");
+    form.append("transcript", generatedText);
+    const status = el("vp-gen-save-status");
+    const button = el("vp-gen-save");
+    status.textContent = "正在保存为声纹…";
+    button.disabled = true;
+    try {
+      const voice = await api("/voices", { method: "POST", body: form });
+      await refreshModelsVoicesSettings();
+      populateTestVoices(voice.id);
+      status.textContent = "已保存：" + voice.name;
+      showToast("参考音色已保存，可在下方测试");
+    } catch (error) {
+      status.textContent = error.message;
+      showToast(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   el("vp-test-voice").addEventListener("change", updateTestVoice);
   populateTestVoices();
+  populateGeneratedOptions();
 
   el("vp-record").addEventListener("click", async () => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -275,6 +482,7 @@ async function openVoiceprint() {
       stopRecording();
       if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
       if (resultUrl) { URL.revokeObjectURL(resultUrl); resultUrl = null; }
+      if (generatedUrl) { URL.revokeObjectURL(generatedUrl); generatedUrl = null; }
       observer.disconnect();
     }
   });

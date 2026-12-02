@@ -68,7 +68,7 @@
 | 输入 | 底部输入框（ChatGPT 同款），Enter 发送 / Shift+Enter 换行 |
 | 输出结果 | 消息流中的音频卡片：播放条、时长、原文、下载/重新生成/删除 |
 | 历史结果 | 左侧栏历史会话列表：点击加载、搜索、悬停出「重命名 / 删除」菜单，支持置顶 |
-| 模型 | 输入框上方「模型」下拉：GPT-SoVITS v2 / Qwen3-TTS，带就绪状态小圆点 |
+| 模型 | 输入框上方「模型」下拉：GPT-SoVITS v2 / Qwen3-TTS 1.7B，带就绪状态小圆点 |
 | 选项 | 输入框上方弹出面板：模型、声音、语言、语速；每项带 ▶ 示例试听（`data/samples`） |
 | 声纹 | 声音下拉与设置内均可「添加我的声纹」：拖入 WAV + 逐字转写 |
 | 设置 | 左下 ⚙ 弹窗，左侧分栏：模型参数 / 声音管理 / 数据管理 / 外观 |
@@ -178,18 +178,18 @@ FastAPI + uvicorn，独立 venv（`backend\.venv`，Python 3.10+ 创建），依
 ```
 
 `synthesize` 参数（GPT）：text、text_lang、ref_audio、prompt_text、prompt_lang、top_k、top_p、temperature、seed、repetition_penalty；返回 `{output_path, sample_rate, duration}`（32000 Hz）。
-`synthesize` 参数（Qwen）：text、language（Auto/中文/英文）、voice（参考 wav + 转写）、max_new_tokens；返回 `{output_path, sample_rate, duration}`（24000 Hz）。
+`synthesize` 参数（Qwen Base）：text、language（Auto/中文/英文/日文/韩文/德文/法文/俄文/葡萄牙文/西班牙文/意大利文）、voice（参考 wav + 转写）、max_new_tokens；返回 `{output_path, sample_rate, duration}`（24000 Hz）。另有 `custom_voice`（speaker/instruct）和 `voice_design`（instruct）两个 op，只用于声纹页生成参考音。
 
 ### 5.2 生命周期
 
-- 首次提交任务时按需启动对应 worker（GPT 加载约半分钟内、Qwen 约 4 秒），完成后保持常驻；
+- 首次提交任务时按需启动对应 worker（GPT 加载约半分钟内；Qwen 1.7B 首次加载和角色切换通常需要几十秒），完成后保持常驻；
 - 空闲 30 分钟自动卸载释放显存，下次按需再启动；
 - 崩溃自动重启一次，仍失败则任务置为 failed 并给出错误；后端退出时下发 shutdown。
 
 ### 5.3 代码复用
 
 - `worker_gpt.py`：沿用已验证的引擎配置（v2 预训练权重、libritts 参考、i18n 兼容补丁），模型目录只读，工作缓存写入 `.runtime/`。
-- `worker_qwen.py`：沿用 Qwen3-TTS `scripts/synthesize.py` 的加载与生成调用；参考声音变化时重新构造 voice prompt 并缓存。
+- `worker_qwen.py`：三个 1.7B 角色共用一个 worker。Base 负责时间轴克隆合成；CustomVoice / VoiceDesign 只在声纹页生成参考音。切换角色时先释放旧模型和 voice prompt，再加载目标模型，避免 8GB 显存同时驻留两个 1.7B。
 
 ## 6. 数据设计
 
@@ -381,6 +381,7 @@ SSE 新增 `segment` 与 `render` 事件。
 ### 12.6 声纹录入与测试
 
 - 左侧「声纹录入与测试」：麦克风录音（MediaRecorder，3–30 秒）或上传 WAV/MP3/M4A/OGG/WEBM/FLAC；填写名称、模型和逐字转写。
+- 新增「生成参考音色」：Qwen CustomVoice 提供 9 个预设音色和可选风格指令；VoiceDesign 用文字描述创造声音。试听音频通过 `POST /voices/qwen/preview` 生成，试听满意后以普通声纹上传保存，再由 Base 克隆。
 - 上传接口用 ffprobe 校验时长，再用 ffmpeg 统一转成单声道 PCM16 WAV；保留原来的 3–30 秒、20MB 限制。
 - 测试接口 `POST /voices/{id}/test`：用该声音构造正常合成参数，直接生成一条测试音频返回；与任务队列共用 `SYNTH_LOCK`，避免两个模型同时占 GPU。
 - 内置声音调整：Jensen/Queen 已彻底删除；Qwen 中文示例从种子配置移除并列入 `HIDDEN_VOICE_NAMES`，所有选择器和剧情目录都会过滤，但旧段落仍可播放、重新生成仍能解析该声音。

@@ -68,7 +68,10 @@ class _Worker:
             "GRADIO_ANALYTICS_ENABLED": "False",
             "PYTHONUTF8": "1",
             "STUDIO_GPT_ROOT": str(config.GPT_ROOT),
-            "STUDIO_QWEN_MODEL_DIR": str(config.QWEN_ROOT / "models" / "Qwen3-TTS-12Hz-0.6B-Base"),
+            "STUDIO_QWEN_MODEL_DIR": str(config.QWEN_BASE_MODEL_DIR),
+            "STUDIO_QWEN_CUSTOM_MODEL_DIR": str(config.QWEN_CUSTOM_MODEL_DIR),
+            "STUDIO_QWEN_DESIGN_MODEL_DIR": str(config.QWEN_DESIGN_MODEL_DIR),
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
             "STUDIO_WORK_DIR": str(work_dir),
             "HF_HOME": str(config.RUNTIME_DIR / "cache" / "huggingface"),
             "NUMBA_CACHE_DIR": str(config.RUNTIME_DIR / "cache" / "numba"),
@@ -166,10 +169,14 @@ class MockWorker:
     def request(self, op, params, timeout):
         if op == "shutdown":
             return {}
-        if op != "synthesize":
+        if op not in ("synthesize", "custom_voice", "voice_design"):
             raise EngineError("mock engine does not support %s" % op)
         rate = 24000
-        duration = 1.2 + (len(params.get("text", "")) % 40) * 0.05
+        if op == "synthesize":
+            duration = 1.2 + (len(params.get("text", "")) % 40) * 0.05
+        else:
+            # Generated reference clips must satisfy the 3–30s voice upload rule.
+            duration = 3.2 + (len(params.get("text", "")) % 20) * 0.05
         frames = int(rate * duration)
         with wave.open(str(params["output_path"]), "wb") as wav:
             wav.setnchannels(1)
@@ -223,6 +230,17 @@ def synthesize(model_id, params, output_path):
     params["output_path"] = str(output_path)
     with SYNTH_LOCK:
         result = get_engine(model_id).request("synthesize", params, config.ENGINE_REQUEST_TIMEOUT)
+    return int(result.get("sample_rate", 0)), float(result.get("duration", 0))
+
+
+def voice_sample(model_id, op, params, output_path):
+    """Generate a CustomVoice/VoiceDesign reference clip; returns (rate, duration)."""
+    if op not in ("custom_voice", "voice_design"):
+        raise EngineError("不支持的音色生成方式: %s" % op)
+    params = dict(params)
+    params["output_path"] = str(output_path)
+    with SYNTH_LOCK:
+        result = get_engine(model_id).request(op, params, config.ENGINE_REQUEST_TIMEOUT)
     return int(result.get("sample_rate", 0)), float(result.get("duration", 0))
 
 
