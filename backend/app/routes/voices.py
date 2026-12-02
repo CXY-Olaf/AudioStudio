@@ -179,6 +179,7 @@ async def test_voice(voice_id: str, body: schemas.VoiceTest):
         _, _, _, params, _ = build_synthesis(
             {"model": model}, language=language, voice_id=voice_id,
             speed=body.speed, model=model)
+        params["text"] = text
     except HTTPException:
         raise
     except Exception as exc:

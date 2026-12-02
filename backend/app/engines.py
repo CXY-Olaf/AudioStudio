@@ -171,6 +171,8 @@ class MockWorker:
             return {}
         if op not in ("synthesize", "custom_voice", "voice_design"):
             raise EngineError("mock engine does not support %s" % op)
+        if not str(params.get("text") or "").strip():
+            raise EngineError("mock engine requires text")
         rate = 24000
         if op == "synthesize":
             duration = 1.2 + (len(params.get("text", "")) % 40) * 0.05
