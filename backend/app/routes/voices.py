@@ -2,6 +2,7 @@
 
 import asyncio
 from pathlib import Path
+import time
 import uuid
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
@@ -30,6 +31,19 @@ QWEN_CUSTOM_SPEAKERS = [
 ]
 
 
+def _cleanup_stale_voice_temp(max_age=3600):
+    """Remove temp clips left behind by closed tabs or interrupted previews."""
+    directory = config.RUNTIME_DIR / "tmp"
+    now = time.time()
+    for pattern in ("voice-test-*.wav", "qwen-voice-*.wav"):
+        for path in directory.glob(pattern):
+            try:
+                if now - path.stat().st_mtime > max_age:
+                    path.unlink()
+            except OSError:
+                pass
+
+
 def _load_or_404(voice_id):
     voice = db.get_voice(voice_id)
     if not voice:
@@ -51,6 +65,7 @@ def qwen_speakers():
 
 @router.post("/qwen/preview")
 async def qwen_voice_preview(body: schemas.QwenVoicePreview):
+    _cleanup_stale_voice_temp()
     text = body.text.strip()
     if not text:
         raise HTTPException(400, "试听文本不能为空")
@@ -169,6 +184,7 @@ def preview_voice(voice_id: str):
 
 @router.post("/{voice_id}/test")
 async def test_voice(voice_id: str, body: schemas.VoiceTest):
+    _cleanup_stale_voice_temp()
     voice = _load_or_404(voice_id)
     text = body.text.strip()
     if not text:

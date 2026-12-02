@@ -110,6 +110,8 @@ async function openVoiceprint() {
   let generatedFile = null;
   let generatedText = "";
   let generatedMode = "custom";
+  let generateController = null;
+  let testController = null;
 
   function stopRecording() {
     if (recorder && recorder.state !== "inactive") {
@@ -125,6 +127,23 @@ async function openVoiceprint() {
     const stopButton = el("vp-stop");
     if (recordButton) recordButton.disabled = false;
     if (stopButton) stopButton.disabled = true;
+  }
+
+  function releaseResources() {
+    stopRecording();
+    if (generateController) { generateController.abort(); generateController = null; }
+    if (testController) { testController.abort(); testController = null; }
+    for (const id of ["vp-preview", "vp-gen-audio", "vp-test-result"]) {
+      const audio = el(id);
+      if (!audio) continue;
+      try { audio.pause(); } catch (_) { /* ignore */ }
+      audio.hidden = true;
+      audio.removeAttribute("src");
+      if (audio.load) audio.load();
+    }
+    if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+    if (resultUrl) { URL.revokeObjectURL(resultUrl); resultUrl = null; }
+    if (generatedUrl) { URL.revokeObjectURL(generatedUrl); generatedUrl = null; }
   }
 
   function showPreview(file) {
@@ -276,6 +295,9 @@ async function openVoiceprint() {
     }
     const status = el("vp-gen-status");
     const button = el("vp-generate");
+    if (generateController) generateController.abort();
+    const controller = new AbortController();
+    generateController = controller;
     status.textContent = "正在生成试听；首次加载或切换 1.7B 模型可能较慢…";
     button.disabled = true;
     try {
@@ -283,6 +305,7 @@ async function openVoiceprint() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
       if (!response.ok) {
         let detail = response.statusText;
@@ -305,10 +328,12 @@ async function openVoiceprint() {
       el("vp-gen-play").disabled = false;
       status.textContent = "已生成；如未自动播放，请点「播放试听」；保存后会由 Base 克隆这一声音";
     } catch (error) {
+      if (error && error.name === "AbortError") return;
       const message = friendlyError(error);
       status.textContent = message;
       showToast(message);
     } finally {
+      if (generateController === controller) generateController = null;
       button.disabled = false;
     }
   });
@@ -462,6 +487,9 @@ async function openVoiceprint() {
       return;
     }
     const status = el("vp-test-status");
+    if (testController) testController.abort();
+    const controller = new AbortController();
+    testController = controller;
     status.textContent = "正在合成测试…首次加载模型可能较慢";
     el("vp-test").disabled = true;
     try {
@@ -473,6 +501,7 @@ async function openVoiceprint() {
           language: el("vp-test-language").value,
           speed: 1.0,
         }),
+        signal: controller.signal,
       });
       if (!response.ok) {
         let detail = response.statusText;
@@ -491,20 +520,22 @@ async function openVoiceprint() {
       status.textContent = "测试完成，可试听";
       audio.play().catch(() => { /* ignore autoplay */ });
     } catch (error) {
+      if (error && error.name === "AbortError") return;
       const message = friendlyError(error);
       status.textContent = message;
       showToast(message);
     } finally {
+      if (testController === controller) testController = null;
       el("vp-test").disabled = false;
     }
   });
 
+  window.addEventListener("pagehide", releaseResources, { once: true });
+  window.addEventListener("beforeunload", releaseResources, { once: true });
+
   const observer = new MutationObserver(() => {
     if (!el("modal") || el("modal").hidden) {
-      stopRecording();
-      if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
-      if (resultUrl) { URL.revokeObjectURL(resultUrl); resultUrl = null; }
-      if (generatedUrl) { URL.revokeObjectURL(generatedUrl); generatedUrl = null; }
+      releaseResources();
       observer.disconnect();
     }
   });
