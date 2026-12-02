@@ -41,10 +41,8 @@ def _qwen_model_dir(env_name, preferred, fallback=None):
     return fallback.resolve() if fallback.is_dir() else preferred.resolve()
 
 
-# Keep the old 0.6B Base as a transition fallback until the 1.7B download is complete.
 QWEN_BASE_MODEL_DIR = _qwen_model_dir(
-    "STUDIO_QWEN_MODEL_DIR", QWEN_ROOT / "models" / "Qwen3-TTS-12Hz-1.7B-Base",
-    QWEN_ROOT / "models" / "Qwen3-TTS-12Hz-0.6B-Base")
+    "STUDIO_QWEN_MODEL_DIR", QWEN_ROOT / "models" / "Qwen3-TTS-12Hz-1.7B-Base")
 QWEN_CUSTOM_MODEL_DIR = _qwen_model_dir(
     "STUDIO_QWEN_CUSTOM_MODEL_DIR", QWEN_ROOT / "models" / "Qwen3-TTS-12Hz-1.7B-CustomVoice")
 QWEN_DESIGN_MODEL_DIR = _qwen_model_dir(
