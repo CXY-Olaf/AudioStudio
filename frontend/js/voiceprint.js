@@ -17,6 +17,13 @@ const QWEN_SAMPLE_TEXT = {
   西班牙文: "Hola, esta es una prueba de una nueva voz de referencia.",
   意大利文: "Ciao, questo è un test di una nuova voce di riferimento.",
 };
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms)),
+  ]);
+}
+
 const QWEN_SPEAKER_FALLBACK = [
   { id: "vivian", name: "Vivian", language: "中文", note: "明亮年轻女声" },
   { id: "serena", name: "Serena", language: "中文", note: "温暖柔和女声" },
@@ -35,10 +42,10 @@ function initVoiceprint() {
 }
 
 async function openVoiceprint() {
-  try { await refreshModelsVoicesSettings(); } catch (_) { /* ignore */ }
+  try { await withTimeout(refreshModelsVoicesSettings(), 5000); } catch (_) { /* open with current state */ }
   let voiceCatalog = { speakers: QWEN_SPEAKER_FALLBACK, languages: QWEN_GENERATED_LANGUAGES };
   try {
-    const data = await api("/voices/qwen/speakers");
+    const data = await withTimeout(api("/voices/qwen/speakers"), 3000);
     if (Array.isArray(data.speakers) && data.speakers.length) voiceCatalog = data;
   } catch (_) { /* use built-in fallback */ }
   const models = state.models.map((model) =>
