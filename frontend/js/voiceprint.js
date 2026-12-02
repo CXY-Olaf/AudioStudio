@@ -2,6 +2,7 @@
    save it, and test synthesis. */
 "use strict";
 
+const VOICE_REQUEST_TIMEOUT = 10 * 60 * 1000;
 const QWEN_GENERATED_LANGUAGES = ["中文", "英文", "日文", "韩文", "德文", "法文", "俄文",
                                   "葡萄牙文", "西班牙文", "意大利文"];
 const QWEN_SAMPLE_TEXT = {
@@ -282,6 +283,7 @@ async function openVoiceprint() {
   });
 
   el("vp-generate").addEventListener("click", async () => {
+    if (generateController) { generateController.abort(); return; }
     const text = el("vp-gen-text").value.trim();
     if (!text) return showToast("请填写试听文本");
     const language = generatedLanguage();
@@ -295,11 +297,16 @@ async function openVoiceprint() {
     }
     const status = el("vp-gen-status");
     const button = el("vp-generate");
-    if (generateController) generateController.abort();
     const controller = new AbortController();
+    let timedOut = false;
     generateController = controller;
-    status.textContent = "正在生成试听；首次加载或切换 1.7B 模型可能较慢…";
-    button.disabled = true;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, VOICE_REQUEST_TIMEOUT);
+    status.textContent = "正在生成试听；首次加载或切换 1.7B 模型可能较慢，可点按钮取消等待…";
+    button.textContent = "取消生成";
+    button.disabled = false;
     try {
       const response = await fetch(apiFile("/voices/qwen/preview"), {
         method: "POST",
@@ -328,12 +335,20 @@ async function openVoiceprint() {
       el("vp-gen-play").disabled = false;
       status.textContent = "已生成；如未自动播放，请点「播放试听」；保存后会由 Base 克隆这一声音";
     } catch (error) {
-      if (error && error.name === "AbortError") return;
+      if (error && error.name === "AbortError") {
+        status.textContent = timedOut
+          ? "生成等待超过 10 分钟，已停止等待；后台可能仍在完成当前任务"
+          : "已停止等待生成";
+        if (timedOut) showToast("生成超时，已停止等待");
+        return;
+      }
       const message = friendlyError(error);
       status.textContent = message;
       showToast(message);
     } finally {
+      clearTimeout(timer);
       if (generateController === controller) generateController = null;
+      button.textContent = "生成试听";
       button.disabled = false;
     }
   });
@@ -476,6 +491,7 @@ async function openVoiceprint() {
   });
 
   el("vp-test").addEventListener("click", async () => {
+    if (testController) { testController.abort(); return; }
     const voiceId = el("vp-test-voice").value;
     if (!voiceId) {
       showToast("没有可测试的声纹");
@@ -487,11 +503,17 @@ async function openVoiceprint() {
       return;
     }
     const status = el("vp-test-status");
-    if (testController) testController.abort();
+    const button = el("vp-test");
     const controller = new AbortController();
+    let timedOut = false;
     testController = controller;
-    status.textContent = "正在合成测试…首次加载模型可能较慢";
-    el("vp-test").disabled = true;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, VOICE_REQUEST_TIMEOUT);
+    status.textContent = "正在合成测试…首次加载模型可能较慢，可点按钮取消等待…";
+    button.textContent = "取消测试";
+    button.disabled = false;
     try {
       const response = await fetch(apiFile("/voices/" + voiceId + "/test"), {
         method: "POST",
@@ -520,13 +542,21 @@ async function openVoiceprint() {
       status.textContent = "测试完成，可试听";
       audio.play().catch(() => { /* ignore autoplay */ });
     } catch (error) {
-      if (error && error.name === "AbortError") return;
+      if (error && error.name === "AbortError") {
+        status.textContent = timedOut
+          ? "测试等待超过 10 分钟，已停止等待；后台可能仍在完成当前任务"
+          : "已停止等待测试";
+        if (timedOut) showToast("测试超时，已停止等待");
+        return;
+      }
       const message = friendlyError(error);
       status.textContent = message;
       showToast(message);
     } finally {
+      clearTimeout(timer);
       if (testController === controller) testController = null;
-      el("vp-test").disabled = false;
+      button.textContent = "测试合成";
+      button.disabled = false;
     }
   });
 
