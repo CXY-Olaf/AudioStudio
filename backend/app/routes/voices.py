@@ -58,7 +58,9 @@ async def qwen_voice_preview(body: schemas.QwenVoicePreview):
         raise HTTPException(400, "不支持的试听语言: %s" % body.language)
     language = LANG_TO_ENGINE["qwen"][body.language]
     instruct = (body.instruct or "").strip()
-    params = {"text": text, "language": language, "seed": 42, "max_new_tokens": 1024}
+    # Short audition/reference clips do not need the full 1024-token budget.
+    token_budget = min(1024, max(256, len(text) * 16))
+    params = {"text": text, "language": language, "seed": 42, "max_new_tokens": token_budget}
     if body.mode == "custom":
         speaker = (body.speaker or "").strip().lower()
         allowed = {item["id"] for item in QWEN_CUSTOM_SPEAKERS}
@@ -180,6 +182,9 @@ async def test_voice(voice_id: str, body: schemas.VoiceTest):
             {"model": model}, language=language, voice_id=voice_id,
             speed=body.speed, model=model)
         params["text"] = text
+        params["max_new_tokens"] = min(
+            int(params.get("max_new_tokens", 1024) or 1024),
+            max(256, len(text) * 16))
     except HTTPException:
         raise
     except Exception as exc:
