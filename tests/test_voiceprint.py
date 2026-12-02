@@ -41,11 +41,13 @@ def test_voice_upload_converts_mp3_and_tests(client):
     duration, rate = audio_io.probe_media(stored)
     assert rate == 32000 and abs(duration - 4) < 0.2
 
+    temp_before = set((config.RUNTIME_DIR / "tmp").glob("voice-test-*.wav"))
     response = client.post("/api/voices/%s/test" % voice["id"],
                            json={"text": "你好，这是声纹测试。", "language": "中文"})
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("audio/wav")
     assert len(response.content) > 1000
+    assert set((config.RUNTIME_DIR / "tmp").glob("voice-test-*.wav")) == temp_before
     assert client.delete("/api/voices/" + voice["id"]).status_code == 200
 
 

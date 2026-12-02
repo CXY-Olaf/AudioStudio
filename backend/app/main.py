@@ -57,11 +57,12 @@ def seed_samples():
 @asynccontextmanager
 async def lifespan(app):
     config.ensure_dirs()
-    for stale in (config.RUNTIME_DIR / "tmp").glob("voice-test-*.wav"):
-        try:
-            stale.unlink()
-        except OSError:
-            pass
+    for pattern in ("voice-test-*.wav", "qwen-voice-*.wav"):
+        for stale in (config.RUNTIME_DIR / "tmp").glob(pattern):
+            try:
+                stale.unlink()
+            except OSError:
+                pass
     db.init_schema()
     migrated = db.migrate_legacy_tasks()
     if migrated:

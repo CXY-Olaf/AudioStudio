@@ -195,8 +195,10 @@ async def test_voice(voice_id: str, body: schemas.VoiceTest):
     try:
         await asyncio.to_thread(engines.synthesize, model, params, target)
     except engines.EngineError as exc:
+        target.unlink(missing_ok=True)
         raise HTTPException(502, str(exc))
     if not target.is_file():
         raise HTTPException(500, "测试音频未生成")
     return FileResponse(str(target), media_type="audio/wav", filename="voice-test.wav",
-                        content_disposition_type="inline")
+                        content_disposition_type="inline",
+                        background=BackgroundTask(lambda: target.unlink(missing_ok=True)))
