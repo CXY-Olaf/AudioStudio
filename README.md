@@ -26,7 +26,7 @@ Audio Studio 是一个面向 Windows 的本地语音加工台，接入 GPT-SoVIT
 
 | 能力 | 说明 |
 |---|---|
-| **时间轴** | 文字 / 静音 / 导入音频按纵向时间轴排列，并按角色/声音分列，默认等宽；列宽可拖动调整、双击恢复，列多时横向滚动；拖动排序，静音块可直接拖拽改时长，逐块试听 |
+| **时间轴** | 文字 / 静音 / 导入音频按纵向时间轴排列，并按角色/声音分列，默认等宽；列宽可拖动调整、双击恢复，列多时横向滚动；拖动排序，静音块可直接拖拽改时长，导入音频可裁剪试听 |
 | **双 TTS 引擎** | GPT-SoVITS v2（中/英/日）与 Qwen3-TTS 1.7B（10 种语言）；各自使用模型自带 Python，常驻进程、按需加载 |
 | **剧情模式** | 输入小说 / 剧本，AI 输出标准分镜 JSON；支持「有旁白」与「无旁白 · 情感停顿」两种风格，并保留剧本里的显式静音标注 |
 | **声音控制** | 每个角色可选择模型、声音、语言、语速；支持中文 GPT 参考音提示与 Qwen 声音切换 |
@@ -127,7 +127,7 @@ huggingface-cli download Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign ^
 - 这是本项目约定的部署布局，不一定与上游压缩包解压后的结构完全一致；需要把对应部署整理到这些目录，或建立目录映射。
 - 如果模型放在别处，把 `STUDIO_MODEL_ROOT` 指向一个包含上述两个子目录的根目录即可。
 - GPT 目录里的 `runtime\python.exe`、`ffmpeg.exe`、`ffprobe.exe` 和预训练权重都需要齐全；Qwen 目录需要 `runtime\Scripts\python.exe` 和三个 `Qwen3-TTS-12Hz-1.7B-*` 模型目录。
-- 模型加载在首次生成时进行（通常几十秒），之后常驻显存；空闲 30 分钟自动卸载。
+- 模型加载在首次生成时进行（通常几十秒；Qwen 1.7B 在 8GB 显存上可能更久），之后常驻显存；空闲 30 分钟自动卸载。
 - 模型目录只读；权重和第三方代码的使用请遵循各自上游许可。
 
 ### 4. 启动
@@ -227,6 +227,7 @@ AudioStudio/                ← 本仓库
 ├── docs/images/            README 截图
 ├── examples/               示例剧情与分镜格式说明
 ├── tests/                  mock 引擎 API / 合成 / 剧情 / 声纹测试
+├── scripts/                维护脚本（测试/构建缓存清理）
 ├── start_all.cmd           启动后端并打开浏览器
 ├── start_mock.cmd          用 mock 引擎启动，不需要模型
 ├── stop_all.cmd            停止服务与残留端口进程
@@ -256,10 +257,12 @@ tests\run_tests.cmd --slow   追加真实 GPU 冒烟
 
 快速测试需要后端虚拟环境和 ffmpeg / ffprobe（可以是 PATH 或 GPT 部署目录中的版本），但不需要 TTS 权重。当前快速测试：**37 passed**。测试使用独立端口与 `tests\artifacts\` 数据目录，不会碰正式数据；成功后会清理产物。
 
+维护时可以用 `scripts\clean.cmd` 清理测试缓存、构建残留和 Python 缓存；加 `--all` 会连同可重建的 `launcher\.venv` 一起删除，下次构建时自动重建。
+
 ## 文档
 
 - [`DESIGN.md`](DESIGN.md)：架构、时间轴、剧情模式、UI 设计系统与验证记录。
-- [`docs/quickstart.md`](docs/quickstart.md)：从零做一条完整音频。
+- [`docs/quickstart.md`](docs/quickstart.md)：使用指南，从第一条音频到导出、剧情模式和声纹。
 - [`docs/faq.md`](docs/faq.md)：常见问题。
 - [`docs/models.md`](docs/models.md)、[`docs/voices.md`](docs/voices.md)、[`docs/settings.md`](docs/settings.md)、[`docs/backup.md`](docs/backup.md)：模型、声音、设置与备份。
 - 界面内左下角 `?` 也可以直接阅读这些文档。

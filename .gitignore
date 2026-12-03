@@ -28,6 +28,13 @@ model-config.json
 *.pem
 *.key
 
+# test / coverage caches
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
 # editor / OS noise
 .DS_Store
 Thumbs.db

@@ -517,7 +517,7 @@ function bindSamplePreviews() {
 
 function popoverVoice() {
   const model = currentModel();
-  const voices = state.voices.filter((v) => v.model === model);
+  const voices = voicesForModel(model);
   const items = voices.map((v) =>
     '<div class="pop-item" data-voice="' + v.id + '" role="button" tabindex="0">' +
     (v.id === state.voiceSel[model] ? '<span class="check">' + ICONS.check + "</span>" : '<span class="check"></span>') +
@@ -1057,7 +1057,7 @@ function openHelp() {
     '<div class="tab-content doc" id="help-body" role="tabpanel"></div></div></div>');
   api("/help").then((data) => {
     const nav = el("help-nav");
-    const names = { quickstart: "快速开始", models: "模型与参数", voices: "录制参考声音", settings: "设置说明", backup: "数据备份与恢复", faq: "常见问题" };
+    const names = { quickstart: "使用指南", models: "模型与参数", voices: "声纹与参考音", settings: "设置", backup: "数据与备份", faq: "常见问题" };
     const order = ["quickstart", "models", "voices", "settings", "backup", "faq"];
     const pages = [...data.pages].sort((a, b) => {
       const left = order.indexOf(a);

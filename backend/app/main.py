@@ -7,7 +7,6 @@ from contextlib import asynccontextmanager
 import shutil
 
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db, scheduler
@@ -84,13 +83,7 @@ async def lifespan(app):
 
 app = FastAPI(title="Audio Studio", version="1.0.0", lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=config.FRONTEND_ORIGINS,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
+# The UI and API share one origin, so requests do not need a CORS layer.
 for router in (meta.router, sessions.router, tasks.router, segments.router, story.router,
                llm.router, voices.router, settings.router, events.router):
     app.include_router(router, prefix="/api")

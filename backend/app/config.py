@@ -105,7 +105,6 @@ QWEN_BUILTIN_TEXT = ASSETS_DIR / "qwen_example.txt"
 # -- network --
 BACKEND_HOST = "127.0.0.1"
 BACKEND_PORT = int(os.environ.get("STUDIO_BACKEND_PORT", "5302"))
-FRONTEND_ORIGINS = ["http://127.0.0.1:5301", "http://localhost:5301"]
 
 # -- engine definitions --
 ENGINES = {

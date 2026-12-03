@@ -82,7 +82,7 @@
 - 音频卡片：自绘播放按钮 + 细进度条 + 时间（原生 audio 元素藏后台，JS 控制），支持 24k/32k 自动适配。
 - 生成中可继续提交新任务，任务排队，状态实时刷新（SSE 推送 + 轮询兜底）。
 - 声音管理：内置音色（只读，标「内置」）与个人上传（wav + 逐字转写，可试听/改名/删除）。
-- 界面语言：中文；文档保持短小（每篇尽量 < 40 行）。
+- 界面语言：中文；文档按任务组织，操作说明与故障排查分开，避免互相重复。
 
 ### 3.4 当前 UI 设计系统（时间轴工作台）
 
@@ -165,7 +165,7 @@ FastAPI + uvicorn，独立 venv（`backend\.venv`，Python 3.10+ 创建），依
 
 ### 4.3 安全
 
-- 端口只监听 127.0.0.1；前端与 API 同源（5302），CORS 仅为遗留的 5301 独立静态服务放行。
+- 端口只监听 127.0.0.1；前端与 API 同源（5302），不启用 CORS。
 - 上传校验：仅 wav、大小上限、时长 3–30 秒、转写非空。
 
 ## 5. 引擎 worker 设计
@@ -234,41 +234,42 @@ D:\AudioStudio\               # 三段式：程序 / 数据 / 模型
 └── project\             # 本程序
     ├── DESIGN.md / README.md
     ├── AudioStudio.exe               # 桌面程序（launcher\ 打包产物）
-    ├── assets\builtin\               # 内置参考音频（随产品，不依赖旧目录）
-    ├── start_all.cmd / stop_all.cmd  # 一键启动/停止前后端
+    ├── assets\builtin\               # 内置参考音频与选项示例（随产品）
+    ├── start_all.cmd / start_mock.cmd / stop_all.cmd
     ├── backend\
     │   ├── .venv\                    # 后端环境（fastapi, uvicorn）
     │   ├── app\
     │   │   ├── main.py               # FastAPI 入口 + /shutdown
-    │   │   ├── config.py             # 路径自动探测、端口、参数
-    │   │   ├── db.py                 # SQLite、WAL、自动备份
-    │   │   ├── scheduler.py          # 队列 + SSE
+    │   │   ├── config.py             # 路径、端口、引擎与默认参数
+    │   │   ├── db.py                 # SQLite、WAL、备份
+    │   │   ├── scheduler.py          # 任务队列 + SSE
     │   │   ├── engines.py            # worker 进程管理
-    │   │   ├── audio_io.py           # 语速等后处理
-    │   │   ├── schemas.py
-    │   │   ├── routes\               # sessions/tasks/voices/settings/meta/events
-    │   │   └── workers\
-    │   │       ├── worker_gpt.py     # 由 GPT 自带 python 运行
-    │   │       └── worker_qwen.py    # 由 Qwen venv python 运行
+    │   │   ├── audio_io.py / compose.py
+    │   │   ├── story.py / story_spec.py
+    │   │   ├── llm_client.py / llm_config.py
+    │   │   ├── routes\               # REST API 路由
+    │   │   └── workers\              # worker_gpt.py / worker_qwen.py
     │   ├── requirements.txt
     │   └── run_backend.cmd           # 端口 5302
     ├── frontend\                     # 由后端 StaticFiles 同源托管（无构建）
     │   ├── index.html
     │   ├── css\app.css
-    │   ├── js\api.js / app.js / player.js / md.js
-    │   ├── serve.py                  # 遗留独立静态服务（开发调试用，端口 5301）
-    │   └── run_frontend.cmd          # 遗留入口
+    │   └── js\api.js / app.js / md.js / story.js / timeline.js / voiceprint.js
     ├── docs\                         # 帮助文档源（后端 /api/help 提供）
+    │   └── images\                   # README 截图与架构图
+    ├── examples\                     # 示例剧情与分镜说明
+    ├── launcher\                     # 桌面启动器源码、图标、构建脚本
+    ├── scripts\clean.cmd             # 清理测试/构建/缓存残留
     ├── tests\                        # ★ 统一测试（唯一测试入口）
     │   ├── run_tests.cmd
-    │   ├── conftest.py / test_db.py / test_api.py / test_engines.py / test_e2e.py
+    │   ├── conftest.py / test_*.py
     │   └── artifacts\                # 测试产物（自动清理）
     └── .runtime\                     # 引擎工作缓存、日志、临时任务
 ```
 
 ## 8. 端口与启停
 
-- 单一服务 5302（uvicorn），同时托管静态前端与 /api，只监听 127.0.0.1；5301 仅保留给遗留的独立静态服务。
+- 单一服务 5302（uvicorn），同时托管静态前端与 /api，只监听 127.0.0.1；不再维护独立前端服务。
 - `start_all.cmd`：启动后端 → 等待 /health 通过 → 打开浏览器 http://127.0.0.1:5302。
 - `stop_all.cmd`：请求 /shutdown 优雅停后端（连带停 worker），再按端口兜底清理。
 - 测试用独立端口 6302，避免与正式服务冲突。
@@ -281,6 +282,9 @@ D:\AudioStudio\               # 三段式：程序 / 数据 / 模型
 |---|---|---|
 | test_db.py | 建表、CRUD、级联删除、备份与恢复 | 否 |
 | test_api.py | 全部 REST 接口（临时库 + 假引擎注入，返回固定音频） | 否 |
+| test_segments.py | 文字、静音、导入音频、排序和成品合成 | 否 |
+| test_story.py | 分镜校验、旁白/停顿与剧情应用 | 否（mock LLM） |
+| test_voiceprint.py | 声音上传、Qwen 生成参考音、试听与测试 | 否 |
 | test_engines.py | 两个真实引擎各合成一条（慢测试，单独开关） | 是 |
 | test_e2e.py | 测试端口起真实前后端，健康检查 + 提交一次真实合成 | 是（可选） |
 
@@ -291,8 +295,9 @@ D:\AudioStudio\               # 三段式：程序 / 数据 / 模型
 
 - 旧工作区与其备份已按用户要求彻底删除；历史验证由 `tests\` 承接。
 - 两个模型目录与 `D:\AudioStudio\.runtime` 保持只读，不动权重、训练记录、环境。
-- 根目录不留临时脚本；运行缓存只进 `.runtime\`；生成数据只进 `data\`。
-- 提供 `.gitignore`（防误提交 venv/缓存/数据），其余文件均为功能所需。
+- 根目录不留临时脚本；维护脚本集中到 `scripts\`，运行缓存只进 `.runtime\`，生成数据只进 `data\`。
+- 提供 `.gitignore`（防误提交 venv/缓存/数据）；`scripts\clean.cmd` 可重复清理测试产物、构建残留和 Python 缓存。
+- 前端与 API 同源托管，不再保留旧的独立前端服务端口和 CORS 配置。
 
 ## 11. 实施阶段
 
@@ -355,7 +360,7 @@ SSE 新增 `segment` 与 `render` 事件。
 
 ### 12.4 前端形态（P2）
 
-纵向时间轴为主：时间尺在左侧向下增长，块高随时长；轨道按内容分列，静音独立窄列，每个声音一列，导入音频一列，列宽自适应、列多时横向滚动；纵向拖拽重排，拖静音块下边缘或手输秒数改时长；播放头为横向红线，可逐块试听（无需先合成）；选中块在属性面板改文本/声音/语言/语速；顶部「生成全部 / 合成完整音频」，成品卡片可播放与下载。工具栏固定在时间轴上方：播放、时间、定位、WAV/MP3、采样率、响度统一、缩放。播放头交互参考主流剪辑软件：点击或拖动左侧时间尺、空白轨道、红线左侧圆点均可擦洗定位，拖动时显示 `m:ss.d` 时间提示；空格播放/暂停，↑/↓ 或 ←/→ 步进 0.5 秒（Shift 5 秒），Home/End 跳首尾；播放中拖动会暂停，松手后从新位置继续。当前段落仍按全局顺序累加时间，静音不会与其他列重叠；跨列语音重叠需要绝对开始时间与混音模型，尚未启用。
+纵向时间轴为主：时间尺在左侧向下增长，块高随时长；轨道按内容分列，静音、每个声音、导入音频各一列，默认等宽、可拖动调整、列多时横向滚动；纵向拖拽重排，拖静音块下边缘或手输秒数改时长；播放头为横向红线，可从任意位置开始试听（无需先合成），导入音频可在检查器裁剪试听；选中块在属性面板改文本/声音/语言/语速；顶部「生成全部 / 合成成品」，成品卡片可播放与下载。工具栏固定在时间轴上方：播放、时间、定位、WAV/MP3、采样率、响度统一、缩放。播放头交互参考主流剪辑软件：点击或拖动左侧时间尺、空白轨道、红线左侧圆点均可擦洗定位，拖动时显示 `m:ss.d` 时间提示；空格播放/暂停，↑/↓ 或 ←/→ 步进 0.5 秒（Shift 5 秒），Home/End 跳首尾；播放中拖动会暂停，松手后从新位置继续。当前段落仍按全局顺序累加时间，静音不会与其他列重叠；跨列语音重叠需要绝对开始时间与混音模型，尚未启用。
 
 - **播放不自动跟随滚动**：播放过程中不修改任何滚动位置，避免与用户拖动/滚动打架、红线跳变；开始播放时一次性定位到播放头，之后可随时点工具栏「定位」按钮或手动滚动。播放头用 `transform` 更新，时间文本每秒更新，减少每帧布局。
 - **长说明用悬停提示**：声纹录入、剧情角色、AI 接口等标题旁的「!」图标悬停显示说明，标题区保持简洁。

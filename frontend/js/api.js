@@ -1,8 +1,8 @@
 /* REST/SSE wrapper. The app is served by the backend itself, so calls are
-   same-origin; the legacy standalone static server on 5301 talks to 5302. */
+   same-origin; there is no separate frontend server to configure. */
 "use strict";
 
-const API = location.port === "5301" ? "http://127.0.0.1:5302/api" : "/api";
+const API = "/api";
 
 async function api(path, options = {}) {
   const init = { headers: {}, ...options };
